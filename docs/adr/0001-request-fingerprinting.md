@@ -563,18 +563,19 @@ request_fingerprint          CHAR(64)    NULL,   -- 3f2a…
 request_fingerprint_versions VARCHAR(50) NULL    -- 2,1
 ```
 
-#### Option G3: Positional prefixes
+#### Option G3: Version prefix
 
-The digest is preceded by positional prefixes: the encoding version, then the mapper
-versions.
+The digest is preceded by the mapper versions, separated from it by `:`. A bare digest
+means all versions are 1.
 
-- Compact.
-- Optional parts make positions ambiguous, and adding a part changes the format.
+- Compact, and simple to parse.
+- The prefix can hold only mapper versions. Any other metadata, such as an encoding
+  version, cannot be told apart from them and requires a new format.
 
 ```
-1:3f2a…
-1:2,1:3f2a…
-2:3f2a…                 is "2" an encoding version or a mapper version?
+3f2a…
+2:3f2a…
+2,1:3f2a…
 ```
 
 #### Option G4: Named tags
@@ -611,7 +612,7 @@ The encoding never changes, like the key hash. Stored values carry no encoding v
 Stored values carry an encoding version, and Once keeps older encoders to recompute
 them.
 
-**Depends on:** G2, G3 or G4 to store the encoding version.
+**Depends on:** G2 or G4 to store the encoding version.
 
 - Mistakes can be corrected without false mismatches.
 - Once maintains several encoders, and every stored value carries extra information.
@@ -626,7 +627,7 @@ e=2:9b41…    recomputed with encoder 2
 The encoding is kept minimal (E3 or E4) and is never changed in place. An encoding
 version tag is reserved, with absence meaning version 1, but not implemented.
 
-**Depends on:** E3 or E4, and G2, G3 or G4 to store the version once it is needed.
+**Depends on:** E3 or E4, and G2 or G4 to store the version once it is needed.
 
 - Stable in practice, with a way back that costs nothing today.
 - Relies on the minimal encoding being specified correctly.
