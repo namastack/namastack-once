@@ -88,8 +88,6 @@ must not rule them out.
 
 - **Fingerprint versions:** applications can change a fingerprint definition without
   causing false mismatches for markers that are still within their retention period.
-- **Keyed digests (HMAC):** applications can keep low-entropy content (amounts,
-  customer IDs) from being recoverable by brute force from the marker table.
 
 ### Constraints
 
@@ -467,7 +465,7 @@ decides how values become a string, including separators.
 
 - Smallest API and encoding: no fingerprint type or builder, and the specification fits
   in a few lines. Applications can use any representation, including JSON from their
-  own serializer or their own HMAC.
+  own serializer.
 - Ambiguity inside one string is the application's responsibility. If values can
   contain the separator, `"$a|$b"` makes `("x|y", "z")` and `("x", "y|z")` equal.
 
@@ -503,7 +501,7 @@ A new nullable column `request_fingerprint` holds the fingerprint digest.
 ```sql
 -- column type depends on group G
 request_fingerprint CHAR(64)     NULL  -- 3f2a…
-request_fingerprint VARCHAR(255) NULL  -- k=2026-11:v=2:3f2a…
+request_fingerprint VARCHAR(255) NULL  -- v=2:3f2a…
 ```
 
 #### Option F3: Readable canonical content
@@ -525,7 +523,7 @@ digest.
 
 - Shows which argument changed without storing content.
 - Larger values and a more complex format. A digest of a single low-entropy part is
-  easier to brute-force than one combined digest (see group J).
+  easier to brute-force than one combined digest.
 
 ```sql
 request_fingerprint VARCHAR(...) NULL   -- 3f2a…,9b41…
@@ -533,8 +531,8 @@ request_fingerprint VARCHAR(...) NULL   -- 3f2a…,9b41…
 
 ### G. Format of the Stored Value
 
-**Depends on:** F2. The metadata comes from later groups: mapper versions (group I), an
-HMAC key ID (group J) and, if ever needed, an encoding version (group H).
+**Depends on:** F2. The metadata comes from later groups: mapper versions (group I) and,
+if ever needed, an encoding version (group H).
 
 Comparing a stored digest later can require this metadata next to it. These options
 decide whether and how it is stored.
@@ -544,7 +542,7 @@ decide whether and how it is stored.
 The column holds only the digest, with the same shape and rules as the identity digest.
 
 - Nothing to parse, and the database enforces the size.
-- No room for metadata. Adding versions or HMAC later requires a schema change in every
+- No room for metadata. Adding versions later requires a schema change in every
   dialect.
 
 ```sql
@@ -561,23 +559,22 @@ The metadata is stored in separate columns next to a bare digest.
   still holds a list that has to be parsed.
 
 ```sql
-request_fingerprint        CHAR(64)    NULL,   -- 3f2a…
-request_fingerprint_key_id VARCHAR(50) NULL,   -- 2026-11
-request_fingerprint_versions VARCHAR(50) NULL  -- 2,1
+request_fingerprint          CHAR(64)    NULL,   -- 3f2a…
+request_fingerprint_versions VARCHAR(50) NULL    -- 2,1
 ```
 
 #### Option G3: Positional prefixes
 
-The digest is preceded by positional prefixes: a scheme (`s1` for SHA-256 or `h1` for
-HMAC, each with encoding version 1), then the key ID and the versions.
+The digest is preceded by positional prefixes: the encoding version, then the mapper
+versions.
 
 - Compact.
 - Optional parts make positions ambiguous, and adding a part changes the format.
 
 ```
-s1:3f2a…
-h1:2026-11:3f2a…
-h1:2026-11:2,1:3f2a…    is "2,1" a version list or part of something else?
+1:3f2a…
+1:2,1:3f2a…
+2:3f2a…                 is "2" an encoding version or a mapper version?
 ```
 
 #### Option G4: Named tags
@@ -591,8 +588,8 @@ and unknown tags make a value not comparable.
 
 ```
 3f2a…
+v=2:3f2a…
 v=2,1:3f2a…
-k=2026-11:v=2,1:3f2a…
 ```
 
 ### H. Encoding Stability
@@ -728,73 +725,7 @@ Once computes the version from the mapper class's bytecode.
 version = sha256(CreateOrderFingerprint.class bytes)
 ```
 
-### J. Protecting Low-Entropy Content
-
-These options cover fingerprints only. The identity digest (`idempotency_hash`) is a
-plain SHA-256 of scope and key, so a low-entropy key can be guessed from it regardless
-of the option chosen here.
-
-#### Option J1: Plain SHA-256 only
-
-Fingerprints are always plain SHA-256 digests.
-
-- Nothing to configure.
-- Low-entropy content can be brute-forced from a leaked marker table.
-
-```
-SHA-256("c-42" | "19.9")    can be found by trying all customer IDs and amounts
-```
-
-#### Option J2: HMAC in application mappers
-
-Mappers hash their content with an application secret and return the result as
-fingerprint content.
-
-- No support needed in Once.
-- No key ID is stored. Rotating the secret is a breaking change unless the mapper
-  version changes with it (I2, I3).
-
-```kotlin
-override fun map(subject: CreateOrder) =
-    hmacSha256Hex(secret, "${subject.customerId}|${subject.total.toPlainString()}")
-```
-
-#### Option J3: Built-in HMAC with a stored key ID
-
-Once computes HMAC-SHA-256 with configured keys and stores the key ID with the digest.
-Old keys stay configured for verification until retention expires.
-
-**Depends on:** G2, G3 or G4 to store the key ID.
-
-- Safe key rotation. Applications without configured keys keep plain SHA-256.
-- Requires secret management and possibly a key provider SPI. All nodes that share a
-  marker table need the same key configuration.
-
-```yaml
-namastack:
-  once:
-    fingerprint:
-      hmac:
-        current-key-id: "2026-11"
-        keys:
-          "2026-11": ${ONCE_FP_KEY_2026_11}
-          "2026-05": ${ONCE_FP_KEY_2026_05}   # verify only
-```
-
-#### Option J4: Built-in HMAC trying all keys
-
-No key ID is stored. Once tries every configured key, and plain SHA-256, until one
-matches.
-
-- No stored key ID.
-- Several digests per duplicate, and a removed key turns a valid retry into a false
-  mismatch.
-
-```
-stored 3f2a… → try HMAC(2026-11), HMAC(2026-05), SHA-256 → any match = Duplicate
-```
-
-### K. Reading the Stored Fingerprint on a Duplicate
+### J. Reading the Stored Fingerprint on a Duplicate
 
 **Depends on:** F2 (a stored digest to read).
 
@@ -806,7 +737,7 @@ compare fingerprints, Once must obtain the stored fingerprint of the existing ma
 These options decide how, and what the repository SPI looks like as a result. Only
 declarations with a fingerprint need the stored value; others keep the single insert.
 
-#### Option K1: Read after rollback
+#### Option J1: Read after rollback
 
 The repository keeps its insert. After the duplicate rolls back, Once reads the stored
 fingerprint with a separate query outside the owned transaction. The SPI gains a lookup
@@ -826,7 +757,7 @@ interface IdempotencyMarkerRepository {
 }
 ```
 
-#### Option K2: Conditional insert, then read in the same transaction
+#### Option J2: Conditional insert, then read in the same transaction
 
 The repository inserts only when the identity is absent, using a statement that does
 not fail on conflict, and reads the existing marker in the same transaction. `reserve`
@@ -854,7 +785,7 @@ INSERT INTO once_marker (...) VALUES (...) ON CONFLICT (idempotency_hash) DO NOT
 SELECT request_fingerprint FROM once_marker WHERE idempotency_hash = :keyHash;
 ```
 
-#### Option K3: Read before insert
+#### Option J3: Read before insert
 
 Once reads the marker first. If it exists, its fingerprint is compared without
 inserting. Otherwise the insert follows as usual.
@@ -863,7 +794,7 @@ inserting. Otherwise the insert follows as usual.
   unusable when the marker was already committed.
 - An extra read on every fingerprinted invocation, including new ones. Two concurrent
   invocations can both read nothing, so the insert conflict still has to be handled
-  with K1 or K2.
+  with J1 or J2.
 
 ```kotlin
 val stored = repository.findFingerprint(keyHash)
@@ -994,16 +925,14 @@ digest. Defaults are omitted, so the common value is the bare digest.
 3f2a…                    SHA-256, all mapper versions 1
 v=2:3f2a…                mapper version 2
 v=2,1:3f2a…              two top-level parts
-k=2026-11:v=2,1:3f2a…    HMAC with key 2026-11
 ```
 
 | Tag | Meaning |
 |---|---|
 | `v` | Mapper version per top-level part. Always written for two or more parts. |
-| `k` | HMAC key ID. Its presence means HMAC-SHA-256. |
 | `e` | Reserved for an encoding version. Absent means encoding 1. |
 
-Tag order does not matter. Versions and key IDs may contain only `[A-Za-z0-9._-]`,
+Tag order does not matter. Versions may contain only `[A-Za-z0-9._-]`,
 validated at startup.
 
 ### Comparison
@@ -1012,10 +941,10 @@ validated at startup.
 |---|---|---|
 | `NULL` | anything | Duplicate |
 | value | no fingerprint | Duplicate |
-| unknown tag, unknown key or uncomputable version | value | Duplicate (not comparable) |
+| unknown tag or uncomputable version | value | Duplicate (not comparable) |
 | different `v`, mapper not versioned | value | Duplicate (not comparable) |
-| value | recomputed with stored `k` and `v`, equal | Duplicate |
-| value | recomputed with stored `k` and `v`, different | Mismatch |
+| value | recomputed with stored `v`, equal | Duplicate |
+| value | recomputed with stored `v`, different | Mismatch |
 
 ### To Be Considered
 
@@ -1031,24 +960,8 @@ interface VersionedIdempotencyFingerprintMapper<in T> : IdempotencyFingerprintMa
 }
 ```
 
-**Built-in HMAC:** configured keys, with old keys kept for verification until retention
-expires. Without it, a mapper can return its own HMAC as hexadecimal.
-
-```yaml
-namastack:
-  once:
-    fingerprint:
-      hmac:
-        current-key-id: "2026-11"
-        keys:
-          "2026-11": ${ONCE_FP_KEY_2026_11}
-          "2026-05": ${ONCE_FP_KEY_2026_05}   # verify only
-```
-
-An optional `IdempotencyFingerprintKeyProvider` SPI supplies keys from a vault.
-
 ### Open Points
 
-- Whether built-in HMAC and versioned mappers are part of the first version.
+- Whether versioned mappers are part of the first version.
 - Whether the digest also covers the identity (`keyHash`), so that equal content is not
   visible as equal fingerprints across markers.
