@@ -898,27 +898,12 @@ validated at startup.
 |---|---|---|
 | `NULL` | anything | Duplicate |
 | value | no fingerprint | Duplicate |
-| unknown tag or uncomputable version | value | Duplicate (not comparable) |
-| different `v`, mapper not versioned | value | Duplicate (not comparable) |
-| value | recomputed with stored `v`, equal | Duplicate |
-| value | recomputed with stored `v`, different | Mismatch |
-
-### To Be Considered
-
-**Versioned mappers:** an opt-in interface recomputes older versions, so mismatches
-stay detectable across definition changes.
-
-```kotlin
-interface VersionedIdempotencyFingerprintMapper<in T> : IdempotencyFingerprintMapper<T> {
-    val currentVersion: String                         // configurable for two-phase rollouts
-    fun map(subject: T, version: String): String?      // null = no longer supported
-    override val version: String get() = currentVersion
-    override fun map(subject: T) = checkNotNull(map(subject, currentVersion))
-}
-```
+| unknown tag | value | Duplicate (not comparable) |
+| different `v` | value | Duplicate (not comparable) |
+| same `v`, equal digest | value | Duplicate |
+| same `v`, different digest | value | Mismatch |
 
 ### Open Points
 
-- Whether versioned mappers are part of the first version.
 - Whether the digest also covers the identity (`keyHash`), so that equal content is not
   visible as equal fingerprints across markers.
