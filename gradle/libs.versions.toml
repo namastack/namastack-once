@@ -1,7 +1,7 @@
 [versions]
 # Kotlin and Plugin versions
 kotlin = "2.4.21"
-springBoot = "4.1.2"
+springBoot = "4.2.0"
 springCloudAws = "4.2.2"
 ktlint = "14.2.0"
 dokka = "2.3.0"
@@ -22,7 +22,7 @@ spring-context = { module = "org.springframework:spring-context" }
 spring-expression = { module = "org.springframework:spring-expression" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 spring-boot = { module = "org.springframework.boot:spring-boot" }
-spring-boot-amqp = { module = "org.springframework.boot:spring-boot-amqp" }
+spring-boot-rabbitmq = { module = "org.springframework.boot:spring-boot-rabbitmq" }
 spring-boot-actuator = { module = "org.springframework.boot:spring-boot-actuator" }
 spring-boot-autoconfigure = { module = "org.springframework.boot:spring-boot-autoconfigure" }
 spring-boot-tracing = { module = "org.springframework.boot:spring-boot-micrometer-tracing" }
