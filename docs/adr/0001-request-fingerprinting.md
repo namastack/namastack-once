@@ -531,8 +531,7 @@ request_fingerprint VARCHAR(...) NULL   -- 3f2a…,9b41…
 
 ### G. Format of the Stored Value
 
-**Depends on:** F2. The metadata comes from later groups: mapper versions (group I) and,
-if ever needed, an encoding version (group H).
+**Depends on:** F2. The metadata comes from group H (mapper versions).
 
 Comparing a stored digest later can require this metadata next to it. These options
 decide whether and how it is stored.
@@ -593,51 +592,7 @@ v=2:3f2a…
 v=2,1:3f2a…
 ```
 
-### H. Encoding Stability
-
-#### Option H1: Frozen encoding
-
-The encoding never changes, like the key hash. Stored values carry no encoding version.
-
-- Simple, and no version marker in stored values.
-- Any mistake in the encoding is permanent, and the encoding of broad types (E2) is
-  hard to get right on the first attempt.
-
-```
-3f2a…        always encoding 1
-```
-
-#### Option H2: Versioned encoding
-
-Stored values carry an encoding version, and Once keeps older encoders to recompute
-them.
-
-**Depends on:** G2 or G4 to store the encoding version.
-
-- Mistakes can be corrected without false mismatches.
-- Once maintains several encoders, and every stored value carries extra information.
-
-```
-e=1:3f2a…    recomputed with encoder 1
-e=2:9b41…    recomputed with encoder 2
-```
-
-#### Option H3: Minimal encoding with a reserved version tag
-
-The encoding is kept minimal (E3 or E4) and is never changed in place. An encoding
-version tag is reserved, with absence meaning version 1, but not implemented.
-
-**Depends on:** E3 or E4, and G2 or G4 to store the version once it is needed.
-
-- Stable in practice, with a way back that costs nothing today.
-- Relies on the minimal encoding being specified correctly.
-
-```
-3f2a…        encoding 1 (tag absent)
-e=2:9b41…    reserved, only if the encoding must ever change
-```
-
-### I. Changing a Fingerprint Definition
+### H. Changing a Fingerprint Definition
 
 The examples assume `CreateOrder` gains a `deliveryAddress` property and change this
 mapper to include it:
@@ -646,7 +601,7 @@ mapper to include it:
 override fun map(subject: CreateOrder) = "${subject.customerId}|${subject.total.toPlainString()}"
 ```
 
-#### Option I1: Breaking change
+#### Option H1: Breaking change
 
 Changing a mapper changes digests. This is documented, and applications accept false
 mismatches until old markers expire.
@@ -654,7 +609,7 @@ mismatches until old markers expire.
 - No additional concepts.
 - Retries during a deployment can be rejected as mismatches.
 
-#### Option I2: Manual versions, not comparable across versions
+#### Option H2: Manual versions, not comparable across versions
 
 `IdempotencyFingerprintMapper` gains a `version` property, which is stored with the
 digest. Fingerprints with different versions are not compared.
@@ -674,9 +629,9 @@ class CreateOrderFingerprint : IdempotencyFingerprintMapper<CreateOrder> {
 // stored v=1 vs computed v=2 → not comparable → Duplicate
 ```
 
-#### Option I3: Manual versions with recomputation
+#### Option H3: Manual versions with recomputation
 
-As I2, but a `VersionedIdempotencyFingerprintMapper` can compute older versions, and
+As H2, but a `VersionedIdempotencyFingerprintMapper` can compute older versions, and
 Once recomputes the fingerprint in the stored version.
 
 **Depends on:** G2, G3 or G4 to store the version.
@@ -697,7 +652,7 @@ class CreateOrderFingerprint : VersionedIdempotencyFingerprintMapper<CreateOrder
 // stored v=1 → recomputed with version "1" → Duplicate or Mismatch
 ```
 
-#### Option I4: Versions derived from the fingerprint's structure
+#### Option H4: Versions derived from the fingerprint's structure
 
 Once computes the version from the sequence of part types, without their values.
 
@@ -714,7 +669,7 @@ Once computes the version from the sequence of part types, without their values.
 address = null  vs  address = "Main 1"    shape …, NULL vs …, STR different version for the same mapper
 ```
 
-#### Option I5: Versions derived from mapper bytecode
+#### Option H5: Versions derived from mapper bytecode
 
 Once computes the version from the mapper class's bytecode.
 
@@ -726,7 +681,7 @@ Once computes the version from the mapper class's bytecode.
 version = sha256(CreateOrderFingerprint.class bytes)
 ```
 
-### J. Reading the Stored Fingerprint on a Duplicate
+### I. Reading the Stored Fingerprint on a Duplicate
 
 **Depends on:** F2 (a stored digest to read).
 
@@ -738,7 +693,7 @@ compare fingerprints, Once must obtain the stored fingerprint of the existing ma
 These options decide how, and what the repository SPI looks like as a result. Only
 declarations with a fingerprint need the stored value; others keep the single insert.
 
-#### Option J1: Read after rollback
+#### Option I1: Read after rollback
 
 The repository keeps its insert. After the duplicate rolls back, Once reads the stored
 fingerprint with a separate query outside the owned transaction. The SPI gains a lookup
@@ -758,7 +713,7 @@ interface IdempotencyMarkerRepository {
 }
 ```
 
-#### Option J2: Conditional insert, then read in the same transaction
+#### Option I2: Conditional insert, then read in the same transaction
 
 The repository inserts only when the identity is absent, using a statement that does
 not fail on conflict, and reads the existing marker in the same transaction. `reserve`
@@ -786,7 +741,7 @@ INSERT INTO once_marker (...) VALUES (...) ON CONFLICT (idempotency_hash) DO NOT
 SELECT request_fingerprint FROM once_marker WHERE idempotency_hash = :keyHash;
 ```
 
-#### Option J3: Read before insert
+#### Option I3: Read before insert
 
 Once reads the marker first. If it exists, its fingerprint is compared without
 inserting. Otherwise the insert follows as usual.
@@ -795,7 +750,7 @@ inserting. Otherwise the insert follows as usual.
   unusable when the marker was already committed.
 - An extra read on every fingerprinted invocation, including new ones. Two concurrent
   invocations can both read nothing, so the insert conflict still has to be handled
-  with J1 or J2.
+  with I1 or I2.
 
 ```kotlin
 val stored = repository.findFingerprint(keyHash)
@@ -908,7 +863,9 @@ declaration order, written as 64 lowercase hexadecimal characters.
 - Strings that are not valid UTF-16, such as strings with lone surrogates, are rejected,
   because they cannot be encoded without loss.
 - An empty string is a valid fingerprint.
-- Fixed test vectors in Once detect accidental changes.
+- The encoding never changes. Fixed test vectors in Once detect accidental changes. If
+  it ever had to change, a new tag would mark the new encoding, and values with that
+  unknown tag are not comparable on older instances.
 
 ```
 "ab"                 00000002 6162
@@ -931,7 +888,6 @@ v=2,1:3f2a…              two top-level parts
 | Tag | Meaning |
 |---|---|
 | `v` | Mapper version per top-level part. Always written for two or more parts. |
-| `e` | Reserved for an encoding version. Absent means encoding 1. |
 
 Tag order does not matter. Versions may contain only `[A-Za-z0-9._-]`,
 validated at startup.
