@@ -76,8 +76,8 @@ This ADR records how fingerprints are declared, computed, encoded, stored and co
   a `Duplicate`. Methods without a return value also need a defined behavior.
 - The same content always produces the same fingerprint, on every instance, JVM version
   and platform.
-- Different content must not produce the same fingerprint because of an ambiguous
-  encoding.
+- The encoding applied by Once, including the combination of several arguments, must not
+  make different content produce the same fingerprint.
 - Values with several possible representations are compared the way the application
   defines, not according to an implicit rule chosen by Once.
 
@@ -179,8 +179,8 @@ data class CreateOrder(...) : IdempotencyFingerprintable {
 
 #### Option A4: Mapper
 
-A separate `IdempotencyFingerprintMapper<T>` turns a value into an
-`IdempotencyFingerprint`. Mappers are classes or Spring beans.
+A separate `IdempotencyFingerprintMapper<T>` turns a value into its fingerprint content.
+Mappers are classes or Spring beans. The type of that content is decided in group E.
 
 - Type-safe, testable, keeps DTOs free of Once types, allows different definitions per
   scope, and follows the pattern of `retentionPolicy`/`retentionPolicyBean`.
@@ -189,15 +189,12 @@ A separate `IdempotencyFingerprintMapper<T>` turns a value into an
 
 ```kotlin
 fun interface IdempotencyFingerprintMapper<in T> {
-    fun map(subject: T): IdempotencyFingerprint
+    fun map(subject: T): String
 }
 
 class CreateOrderFingerprint : IdempotencyFingerprintMapper<CreateOrder> {
     override fun map(subject: CreateOrder) =
-        IdempotencyFingerprint.builder()
-            .add(subject.customerId)
-            .add(subject.total.stripTrailingZeros().toPlainString())
-            .build()
+        "${subject.customerId}|${subject.total.stripTrailingZeros().toPlainString()}"
 }
 ```
 
@@ -409,8 +406,9 @@ fun on(event: OrderPlaced)
 
 ### E. Turning Values into Bytes
 
-Options E2 and E3 define their own encoding. It frames every part with a type tag and a
-length or count, so different structures never produce the same bytes.
+Options E2 and E3 define a typed encoding. It frames every part with a type tag and a
+length or count, so different structures never produce the same bytes. Option E4 frames
+only whole strings and leaves their content to the application.
 
 #### Option E1: General-purpose serializer
 
@@ -459,6 +457,24 @@ IdempotencyFingerprint.builder()
     .add(cmd.total.stripTrailingZeros().toPlainString())          // application decides: 19.9 == 19.90
     .add(cmd.requestedAt.truncatedTo(ChronoUnit.MILLIS).toString()) // application decides the precision
     .build()
+```
+
+#### Option E4: Application-defined string framed by Once
+
+Mappers return a string. Once encodes each mapper's string as a length-prefixed UTF-8
+part, the same framing as the identity hash, and hashes the parts. The application
+decides how values become a string, including separators.
+
+- Smallest API and encoding: no fingerprint type or builder, and the specification fits
+  in a few lines. Applications can use any representation, including JSON from their
+  own serializer or their own HMAC.
+- Ambiguity inside one string is the application's responsibility. If values can
+  contain the separator, `"$a|$b"` makes `("x|y", "z")` and `("x", "y|z")` equal.
+
+```kotlin
+override fun map(subject: CreateOrder) =
+    "${subject.customerId}|${subject.total.stripTrailingZeros().toPlainString()}"
+// Once hashes: 00000009 "c-42|19.9"
 ```
 
 ### F. Persisting the Fingerprint
@@ -610,17 +626,17 @@ e=2:9b41…    recomputed with encoder 2
 
 #### Option H3: Minimal encoding with a reserved version tag
 
-The encoding is kept minimal (E3) and extended only with new type tags. An encoding
+The encoding is kept minimal (E3 or E4) and is never changed in place. An encoding
 version tag is reserved, with absence meaning version 1, but not implemented.
 
-**Depends on:** E3, and G2, G3 or G4 to store the version once it is needed.
+**Depends on:** E3 or E4, and G2, G3 or G4 to store the version once it is needed.
 
 - Stable in practice, with a way back that costs nothing today.
-- Relies on the minimal type set being specified correctly.
+- Relies on the minimal encoding being specified correctly.
 
 ```
 3f2a…        encoding 1 (tag absent)
-e=2:9b41…    reserved, only if an existing tag's encoding must ever change
+e=2:9b41…    reserved, only if the encoding must ever change
 ```
 
 ### I. Changing a Fingerprint Definition
@@ -629,7 +645,7 @@ The examples assume `CreateOrder` gains a `deliveryAddress` property and change 
 mapper to include it:
 
 ```kotlin
-IdempotencyFingerprint.builder().add(subject.customerId).add(subject.total.toPlainString()).build()
+override fun map(subject: CreateOrder) = "${subject.customerId}|${subject.total.toPlainString()}"
 ```
 
 #### Option I1: Breaking change
@@ -655,8 +671,7 @@ digest. Fingerprints with different versions are not compared.
 class CreateOrderFingerprint : IdempotencyFingerprintMapper<CreateOrder> {
     override val version = "2"
     override fun map(subject: CreateOrder) =
-        IdempotencyFingerprint.builder().add(subject.customerId).add(subject.total.toPlainString())
-            .add(subject.deliveryAddress).build()
+        "${subject.customerId}|${subject.total.toPlainString()}|${subject.deliveryAddress}"
 }
 // stored v=1 vs computed v=2 → not comparable → Duplicate
 ```
@@ -676,9 +691,8 @@ Once recomputes the fingerprint in the stored version.
 class CreateOrderFingerprint : VersionedIdempotencyFingerprintMapper<CreateOrder> {
     override val currentVersion = "2"
     override fun map(subject: CreateOrder, version: String) = when (version) {
-        "1" -> IdempotencyFingerprint.builder().add(subject.customerId).add(subject.total.toPlainString()).build()
-        "2" -> IdempotencyFingerprint.builder().add(subject.customerId).add(subject.total.toPlainString())
-                   .add(subject.deliveryAddress).build()
+        "1" -> "${subject.customerId}|${subject.total.toPlainString()}"
+        "2" -> "${subject.customerId}|${subject.total.toPlainString()}|${subject.deliveryAddress}"
         else -> null                                  // no longer supported
     }
 }
@@ -688,6 +702,8 @@ class CreateOrderFingerprint : VersionedIdempotencyFingerprintMapper<CreateOrder
 #### Option I4: Versions derived from the fingerprint's structure
 
 Once computes the version from the sequence of part types, without their values.
+
+**Depends on:** E2 or E3 (typed parts).
 
 - No manual work.
 - Misses the most common changes, such as a different property of the same type, and
@@ -731,7 +747,8 @@ SHA-256("c-42" | "19.9")    can be found by trying all customer IDs and amounts
 
 #### Option J2: HMAC in application mappers
 
-Mappers hash their content with an application secret and add the result as bytes.
+Mappers hash their content with an application secret and return the result as
+fingerprint content.
 
 - No support needed in Once.
 - No key ID is stored. Rotating the secret is a breaking change unless the mapper
@@ -739,7 +756,7 @@ Mappers hash their content with an application secret and add the result as byte
 
 ```kotlin
 override fun map(subject: CreateOrder) =
-    IdempotencyFingerprint.ofBytes(hmacSha256(secret, subject.customerId, subject.total))
+    hmacSha256Hex(secret, "${subject.customerId}|${subject.total.toPlainString()}")
 ```
 
 #### Option J3: Built-in HMAC with a stored key ID
@@ -887,17 +904,29 @@ sealed interface IdempotencyResult<T> {
 
 ### Mapper
 
-One interface serves every role:
-
 ```kotlin
 fun interface IdempotencyFingerprintMapper<in T> {
-    fun map(subject: T): IdempotencyFingerprint
+    fun map(subject: T): String
+    val version: String get() = "1"
 }
 ```
 
-- **Top-level mapper:** selected by a declaration.
-- **Part mapper:** converts one value inside another fingerprint, found by type or
-  passed explicitly.
+The mapper returns the canonical form of the content that defines a request. The
+application decides how values become a string: number scale, time precision, element
+order and separators. Once does not interpret the string, and two invocations match when
+their strings are equal. A mapper that joins several values keeps the result
+unambiguous, for example with values that cannot contain the separator, with escaping
+or with a JSON array.
+
+```kotlin
+class CreateOrderFingerprint : IdempotencyFingerprintMapper<CreateOrder> {
+    override fun map(subject: CreateOrder) =
+        "${subject.customerId}|${subject.total.stripTrailingZeros().toPlainString()}"
+}
+```
+
+Mappers are plain classes or Spring beans. Conversions are reused through ordinary
+functions or injected beans.
 
 ### Declaration
 
@@ -932,123 +961,27 @@ classes.
 **Programmatic:**
 
 ```kotlin
-request.withFingerprint(IdempotencyFingerprint.builder().add(cmd.customerId).build())
-request.withFingerprint(cmd, createOrderFingerprint)
+request.withFingerprint("${cmd.customerId}|${cmd.total.toPlainString()}")   // version "1"
+request.withFingerprint(cmd, createOrderFingerprint)                        // version from the mapper
 ```
-
-### Builder
-
-```kotlin
-interface Builder {                                        // IdempotencyFingerprint.builder()
-    fun add(value: String?): Builder                       // also Char
-    fun add(value: Long?): Builder                         // also Int, Short, Byte, BigInteger
-    fun add(value: Boolean?): Builder
-    fun add(value: ByteArray?): Builder
-    fun add(value: List<*>?): Builder
-    fun add(value: IdempotencyFingerprint?): Builder
-    fun addNull(): Builder                                 // a bare add(null) is ambiguous
-    fun <T> add(value: T, mapper: IdempotencyFingerprintMapper<T>): Builder
-    fun build(): IdempotencyFingerprint
-}
-
-interface MappingBuilder : Builder {                       // IdempotencyFingerprints.builder()
-    override fun add(value: String?): MappingBuilder       // covariant overrides keep the
-    override fun add(value: Long?): MappingBuilder         // chain typed as MappingBuilder
-    override fun add(value: Boolean?): MappingBuilder
-    override fun add(value: ByteArray?): MappingBuilder
-    override fun add(value: List<*>?): MappingBuilder
-    override fun add(value: IdempotencyFingerprint?): MappingBuilder
-    override fun addNull(): MappingBuilder
-    override fun <T> add(value: T, mapper: IdempotencyFingerprintMapper<T>): MappingBuilder
-    fun add(value: Any?): MappingBuilder                   // mapper bean found by type
-}
-
-interface IdempotencyFingerprints {                        // Spring factory bean
-    fun builder(): MappingBuilder
-}
-```
-
-- The static builder serves code without Spring, such as plain Java, tests and
-  programmatic use. It supports built-in types and explicit mappers only, so a missing
-  mapper is a compile error there.
-- `MappingBuilder` overrides every `Builder` method with a covariant return type, so
-  built-in and by-type values can be added in any order.
-- The factory bean hands out a new builder per fingerprint, because builders are
-  mutable. There is one mapper registry per Once instance.
-- Mapper beans for built-in types are rejected at startup.
-- Mappers can use other mappers, explicitly or through `IdempotencyFingerprints`. Every
-  level is encoded as a nested fingerprint. The registry resolves mapper beans lazily,
-  so mapper beans can depend on `IdempotencyFingerprints`. Recursion ends with the data;
-  cyclic object graphs are the application's responsibility.
-- `add(Any?)` fails with the type name when no mapper is registered for it.
-- Each built-in type has its own overload, because Kotlin does not widen numbers and
-  Java does not widen boxed values. List elements accept the same built-in types.
-
-### Reusing Conversions
-
-Two mechanisms are supported, and applications choose per use:
-
-- **Mapper registry (by type):** one rule per type for the whole Once instance.
-  ```kotlin
-  @Bean
-  fun money() = IdempotencyFingerprintMapper<BigDecimal> {
-      IdempotencyFingerprint.of(it.stripTrailingZeros().toPlainString())
-  }
-
-  fingerprints.builder().add(cmd.total)          // uses the BigDecimal mapper bean
-  ```
-- **Explicit mapper:** a mapper passed directly, for example an injected bean or a
-  pinned version.
-  ```kotlin
-  class CreateOrderFingerprint(private val money: IdempotencyFingerprintMapper<BigDecimal>) :
-      IdempotencyFingerprintMapper<CreateOrder> {
-      override fun map(subject: CreateOrder) =
-          IdempotencyFingerprint.builder()
-              .add(subject.customerId)
-              .add(subject.total, money)
-              .build()
-  }
-  ```
-
-A value converted by a mapper is encoded as a nested fingerprint, so `.add(total)` and
-`.add(total.toPlainString())` produce different digests.
 
 ### Encoding
 
-| Tag | Type | Layout |
-|---|---|---|
-| `00` | NULL | tag |
-| `01` | STRING | tag + length (4) + UTF-8 bytes |
-| `02` | INTEGER | tag + length (4) + minimal two's complement |
-| `03` | BOOLEAN | tag + 1 byte |
-| `04` | BYTES | tag + length (4) + bytes |
-| `05` | LIST | tag + count (4) + elements |
-| `06` | NESTED | tag + count (4) + parts |
+Each mapper's string is one part; a programmatic fingerprint is a single part. A part is
+its UTF-8 byte length (4 bytes, big-endian) followed by its UTF-8 bytes, the same
+framing as the identity hash. The digest is the SHA-256 of the concatenated parts in
+declaration order, written as 64 lowercase hexadecimal characters.
 
-- Lengths and counts are 4 bytes, big-endian. They come from a JVM `Int`.
 - Strings are not trimmed, case-folded or Unicode-normalized.
-- All integer types are widened: `42.toByte()`, `42`, `42L` and `BigInteger.valueOf(42)`
-  encode the same way. `BigInteger.toByteArray()` already gives the minimal two's
-  complement, so there is no size limit.
-- A `Char` is encoded as a one-character string, so `'a'` and `"a"` are equal.
-- `null` carries no type.
-- Lists are ordered. Sets are converted with `.sorted()` by the mapper.
-- The fingerprint is the concatenation of its top-level parts. The digest is the
-  SHA-256 of those bytes, written as 64 lowercase hexadecimal characters.
-- `BigDecimal`, `Double`/`Float`, temporal types, `Map` and `Set` are not built in.
-  Mappers convert them.
-- Fixed test vectors in Once detect accidental changes. New types get new tags and do
-  not change existing digests.
+- Strings that are not valid UTF-16, such as strings with lone surrogates, are rejected,
+  because they cannot be encoded without loss.
+- An empty string is a valid fingerprint.
+- Fixed test vectors in Once detect accidental changes.
 
 ```
-"ab"                 01 00000002 6162
-42 / 42L             02 00000001 2A
-5_000_000_000L       02 00000005 012A05F200
-true                 03 01
-ByteArray[61, 62]    04 00000002 6162
-null                 00
-listOf("ab", null)   05 00000002 | 01 00000002 6162 | 00
-nested ["ab", 42]    06 00000002 | 01 00000002 6162 | 02 00000001 2A
+"ab"                 00000002 6162
+"ab", "c"            00000002 6162 | 00000001 63
+"a", "bc"            00000001 61   | 00000002 6263      differs from the line above
 ```
 
 ### Storage
@@ -1091,14 +1024,15 @@ stay detectable across definition changes.
 
 ```kotlin
 interface VersionedIdempotencyFingerprintMapper<in T> : IdempotencyFingerprintMapper<T> {
-    val currentVersion: String                                     // configurable for two-phase rollouts
-    fun map(subject: T, version: String): IdempotencyFingerprint?  // null = no longer supported
+    val currentVersion: String                         // configurable for two-phase rollouts
+    fun map(subject: T, version: String): String?      // null = no longer supported
+    override val version: String get() = currentVersion
     override fun map(subject: T) = checkNotNull(map(subject, currentVersion))
 }
 ```
 
 **Built-in HMAC:** configured keys, with old keys kept for verification until retention
-expires.
+expires. Without it, a mapper can return its own HMAC as hexadecimal.
 
 ```yaml
 namastack:
@@ -1115,5 +1049,6 @@ An optional `IdempotencyFingerprintKeyProvider` SPI supplies keys from a vault.
 
 ### Open Points
 
-- Built-in `UUID` and `Enum` support.
 - Whether built-in HMAC and versioned mappers are part of the first version.
+- Whether the digest also covers the identity (`keyHash`), so that equal content is not
+  visible as equal fingerprints across markers.
