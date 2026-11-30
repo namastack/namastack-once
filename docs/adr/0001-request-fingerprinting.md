@@ -820,21 +820,16 @@ functions or injected beans.
 Fingerprinting is opt-in per declaration. A mapper bean never enables it on its own; a
 mapper bean that no declaration uses is logged once at INFO.
 
-**Method level:** an array of mapper classes. A class reference resolves to a bean of
-that class if one exists; otherwise Spring instantiates it. Each mapper is matched to
-exactly one parameter by its type `T`, and each parameter to at most one mapper. Parts
-are combined in array order. The empty default disables fingerprinting.
+`@IdempotencyFingerprint` marks each parameter that contributes to the fingerprint.
+The mapper is selected per parameter:
+
+- no attribute: the mapper bean whose type `T` matches the parameter type,
+- `mapper`: a mapper class, resolved to a bean of that class if one exists, otherwise
+  instantiated by Spring,
+- `mapperBean`: a mapper bean by name.
 
 ```kotlin
-@Idempotent(scope = "order.create", key = "#cmd.requestId",
-            fingerprint = [CreateOrderFingerprint::class, TenantFingerprint::class])
-fun create(cmd: CreateOrder, tenant: TenantId): IdempotencyResult<Order>
-```
-
-**Parameter level:** for same-type parameters, bean names and whole-content
-fingerprints. Parts are combined in parameter order.
-
-```kotlin
+@Idempotent(scope = "invoice.listener", key = "#event.id")
 fun on(
     @IdempotencyFingerprint event: OrderPlaced,                               // mapper bean by type
     @IdempotencyFingerprint(mapper = TenantFingerprint::class) tenant: String,
@@ -842,8 +837,8 @@ fun on(
 )
 ```
 
-Using both levels on one method fails at startup. There is no annotation on DTO
-classes.
+Parts are combined in parameter order. Reordering fingerprinted parameters changes the
+digest and requires a mapper version change. There is no annotation on DTO classes.
 
 **Programmatic:**
 
