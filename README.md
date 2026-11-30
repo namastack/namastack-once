@@ -90,7 +90,7 @@ and guidance for contributors.
 Published versions and release notes are available on the
 **[Releases page](https://github.com/namastack/namastack-once/releases)**. Development builds use the `-SNAPSHOT` version suffix.
 
-The project targets Java 17 or later and Spring Boot 4.1. Review the
+The project targets Java 17 or later and Spring Boot 4.2. Review the
 **[Release Guide](RELEASING.md)** for versioning and release procedures, and the
 **[Security Policy](SECURITY.md)** for supported versions and vulnerability reporting.
 
