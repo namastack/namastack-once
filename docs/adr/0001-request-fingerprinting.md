@@ -789,6 +789,23 @@ sealed interface IdempotencyResult<T> {
 // fold(onExecuted, onDuplicate, onMismatch)
 ```
 
+### Methods Without a Return Value
+
+Annotated methods returning `void`/`Unit` treat a mismatch like a duplicate: the method
+body is skipped and the invocation returns normally. These methods already discard the
+`Duplicate` result, and an application that does not act on duplicates does not act on
+mismatches either. A declaration that needs to react to a mismatch returns
+`IdempotencyResult`.
+
+```kotlin
+@Idempotent(scope = "invoice.listener", key = "#event.id")
+fun on(@IdempotencyFingerprint event: OrderPlaced) { invoices.create(event) }   // mismatch: skipped like a duplicate
+```
+
+The fingerprint is still computed and stored when the method executes, so other
+declarations in the same scope that return `IdempotencyResult` can detect a mismatch
+against it.
+
 ### Mapper
 
 ```kotlin
