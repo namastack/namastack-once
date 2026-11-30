@@ -859,17 +859,64 @@ digest and requires a mapper version change. There is no annotation on DTO class
 
 **Programmatic:**
 
+`IdempotencyFingerprint` in the API module holds the ordered parts of a fingerprint.
+Each part is a string and its version. `IdempotencyRequest` carries an optional
+fingerprint. The annotation path builds the same object, one part per
+`@IdempotencyFingerprint` parameter in parameter order, and passes it through
+`IdempotencyOperations`, so every implementation selected by `operationsBean` receives
+it.
+
 ```kotlin
-request.withFingerprint("${cmd.customerId}|${cmd.total.toPlainString()}")   // version "1"
-request.withFingerprint(cmd, createOrderFingerprint)                        // version from the mapper
+class IdempotencyFingerprint private constructor(
+    val parts: List<Part>,
+) {
+    @JvmRecord
+    data class Part(val value: String, val version: String)
+
+    companion object {
+        @JvmStatic fun of(value: String): IdempotencyFingerprint                    // version "1"
+        @JvmStatic fun of(value: String, version: String): IdempotencyFingerprint
+        @JvmStatic fun <T> of(subject: T, mapper: IdempotencyFingerprintMapper<in T>): IdempotencyFingerprint
+        @JvmStatic fun builder(): Builder
+    }
+
+    class Builder {
+        fun add(value: String): Builder                                             // version "1"
+        fun add(value: String, version: String): Builder
+        fun <T> add(subject: T, mapper: IdempotencyFingerprintMapper<in T>): Builder
+        fun build(): IdempotencyFingerprint
+    }
+}
+
+// IdempotencyRequest
+fun withFingerprint(fingerprint: IdempotencyFingerprint): IdempotencyRequest
+fun withFingerprint(value: String): IdempotencyRequest                              // one part, version "1"
+fun <T> withFingerprint(subject: T, mapper: IdempotencyFingerprintMapper<in T>): IdempotencyRequest
 ```
+
+```kotlin
+val request = IdempotencyRequest.of("order.create", cmd.requestId)
+    .withFingerprint(
+        IdempotencyFingerprint.builder()
+            .add(cmd, createOrderFingerprint)          // version from the mapper
+            .add(tenant.code)                          // version "1"
+            .build(),
+    )
+```
+
+- The fingerprint holds strings and versions only. Encoding and hashing are done by
+  core, so the API module does not define the encoding.
+- A mapper runs when its part is added. The fingerprint never holds the subject.
+- A fingerprint has at least one part. Versions are validated when a part is added;
+  declarations on annotated methods are also validated at startup.
+- Part values are kept in memory only and are not included in `toString()`.
 
 ### Encoding
 
-Each mapper's string is one part; a programmatic fingerprint is a single part. A part is
+Each part of an `IdempotencyFingerprint` is encoded separately. A part is
 its UTF-8 byte length (4 bytes, big-endian) followed by its UTF-8 bytes, the same
 framing as the identity hash. The digest is the SHA-256 of the concatenated parts in
-declaration order, written as 64 lowercase hexadecimal characters.
+fingerprint order, written as 64 lowercase hexadecimal characters.
 
 - Strings are not trimmed, case-folded or Unicode-normalized.
 - Strings that are not valid UTF-16, such as strings with lone surrogates, are rejected,
