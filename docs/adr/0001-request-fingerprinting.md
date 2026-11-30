@@ -951,10 +951,45 @@ v=2,1:3f2a…              two top-level parts
 Tag order does not matter. Versions may contain only `[A-Za-z0-9._-]`,
 validated at startup.
 
+### Reading the Stored Fingerprint
+
+The stored fingerprint is read after rollback (Option I1). The reservation path is the
+same for every declaration: a single insert in the transaction owned by Once. When the
+insert reports a duplicate, Once rolls the transaction back. Declarations without a
+fingerprint return `Duplicate` at this point. Declarations with a fingerprint read the
+existing marker in a new transaction and compare the fingerprints.
+
+```kotlin
+data class StoredMarker(
+    val fingerprint: String?,
+)
+
+interface IdempotencyMarkerRepository {
+    fun reserve(marker: IdempotencyMarker): Boolean
+    fun find(keyHash: String): StoredMarker?    // committed marker, read in its own transaction
+}
+```
+
+`find` returns a marker view rather than only the fingerprint, so further stored values
+can be added without changing the method.
+
+Concurrent invocations with the same identity:
+
+- **SQL databases:** an insert that conflicts with an uncommitted marker waits until the
+  other transaction ends. A reported duplicate therefore refers to a committed marker,
+  and the read finds it. If the other transaction rolls back, the waiting insert
+  succeeds and the invocation executes.
+- **MongoDB:** an insert that conflicts with an uncommitted marker fails with a transient
+  write conflict, which propagates as an exception. A reported duplicate refers to a
+  committed marker, and the read finds it.
+- **Marker deleted before the read:** if cleanup deletes the marker between rollback and
+  read, `find` returns `null` and the invocation returns `Duplicate`.
+
 ### Comparison
 
 | Stored | Request | Result |
 |---|---|---|
+| no marker (deleted before the read) | value | Duplicate |
 | `NULL` | anything | Duplicate |
 | value | no fingerprint | Duplicate |
 | unknown tag | value | Duplicate (not comparable) |
