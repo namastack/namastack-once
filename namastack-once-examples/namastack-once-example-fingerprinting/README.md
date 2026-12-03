@@ -37,6 +37,8 @@ bean by its `IdempotencyFingerprintProvider<PaymentCommand>` type. The method bo
 records the payment and wraps its ID with `IdempotencyResult.executed(...)`.
 [IdempotentPaymentHandler.kt](src/main/kotlin/io/namastack/demo/IdempotentPaymentHandler.kt)
 
+To select that provider by name, use `@IdempotencyFingerprint(providerBean = "paymentFingerprintProvider")`.
+
 Programmatic code supplies the same scope, request ID, and versioned fingerprint.
 The callback returns the payment ID directly. [ProgrammaticPaymentHandler.kt](src/main/kotlin/io/namastack/demo/ProgrammaticPaymentHandler.kt)
 

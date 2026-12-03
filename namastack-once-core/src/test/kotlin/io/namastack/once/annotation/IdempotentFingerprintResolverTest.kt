@@ -2,9 +2,13 @@ package io.namastack.once.annotation
 
 import io.namastack.once.IdempotencyFingerprintProvider
 import io.namastack.once.RequestFingerprint
+import org.aopalliance.intercept.MethodInterceptor
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.junit.jupiter.api.Test
+import org.springframework.aop.framework.ProxyFactory
+import org.springframework.aop.support.AopUtils
+import org.springframework.beans.factory.support.DefaultListableBeanFactory
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
@@ -34,6 +38,27 @@ class IdempotentFingerprintResolverTest {
         }
     }
 
+    @Test
+    fun `a named provider uses the registered JDK proxy and invokes its advice`() {
+        val proxyFactory = ProxyFactory(IdempotencyFingerprintProvider<String> { it.trim() })
+        proxyFactory.setInterfaces(IdempotencyFingerprintProvider::class.java)
+        proxyFactory.addAdvice(
+            MethodInterceptor { invocation ->
+                val value = invocation.proceed()
+                if (invocation.method.name == "fingerprint") "proxied:$value" else value
+            },
+        )
+        val proxy = proxyFactory.proxy
+        val beanFactory = DefaultListableBeanFactory()
+        beanFactory.registerSingleton("configured", proxy)
+        val resolver = IdempotentFingerprintResolver(beanFactory)
+        val method = Handler::class.java.getDeclaredMethod("namedProxy", String::class.java)
+        val parameter = requireNotNull(resolver.resolve(listOf(method), Handler::class.java))
+
+        assertThat(AopUtils.isJdkDynamicProxy(proxy)).isTrue()
+        assertThat(parameter.computeFingerprint(arrayOf(" input "))).isEqualTo(RequestFingerprint("proxied:input"))
+    }
+
     class Providers {
         @Bean
         fun text() = IdempotencyFingerprintProvider<String> { it.trim() }
@@ -47,6 +72,10 @@ class IdempotentFingerprintResolverTest {
     }
 
     class Handler {
+        fun namedProxy(
+            @IdempotencyFingerprint(providerBean = "configured") value: String,
+        ) = value
+
         fun named(
             @IdempotencyFingerprint(providerBean = "text") amount: Int,
         ) = amount

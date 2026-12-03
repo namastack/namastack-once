@@ -142,6 +142,7 @@ class AnnotationCompatibilityIntegrationTest {
     fun `one annotated command has the same fingerprint as a programmatic request`() {
         beanFactory.registerSingleton("payments", PaymentFingerprint())
         beanFactory.registerSingleton("foldCase", IdempotencyFingerprintProvider<String> { it.lowercase() })
+        beanFactory.registerSingleton("trim", IdempotencyFingerprintProvider<String> { it.trim() })
         val target = FingerprintHandler()
         val handler = proxy(target)
         val payment = Payment(7, "eur", "trace1")
@@ -186,10 +187,6 @@ class AnnotationCompatibilityIntegrationTest {
         override fun fingerprint(subject: Payment) = "${subject.currency.uppercase()}:${subject.amount}"
     }
 
-    class TrimFingerprint : IdempotencyFingerprintProvider<String> {
-        override fun fingerprint(subject: String) = subject.trim()
-    }
-
     interface FingerprintPort {
         @Idempotent(scope = "annotated")
         fun handle(
@@ -208,7 +205,7 @@ class AnnotationCompatibilityIntegrationTest {
     open class ConflictingProviderHandler : FingerprintPort {
         override fun handle(
             key: String,
-            @IdempotencyFingerprint(PaymentFingerprint::class) payment: Payment,
+            @IdempotencyFingerprint(providerBean = "payments") payment: Payment,
         ): IdempotencyResult<String> = IdempotencyResult.executed("created")
     }
 
@@ -235,7 +232,7 @@ class AnnotationCompatibilityIntegrationTest {
         @Idempotent(scope = "voidFingerprint")
         open fun skip(
             @IdempotencyKey key: String,
-            @IdempotencyFingerprint(TrimFingerprint::class) value: String,
+            @IdempotencyFingerprint(providerBean = "trim") value: String,
         ) {
             executions++
         }
