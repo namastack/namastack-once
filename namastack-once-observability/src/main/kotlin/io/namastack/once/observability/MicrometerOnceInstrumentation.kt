@@ -36,7 +36,7 @@ class MicrometerOnceInstrumentation(
     private val cleanupConvention by lazy(cleanupConventionSupplier)
 
     /**
-     * Observes an invocation through transaction completion; duplicates are successful skips.
+     * Observes the final invocation outcome, including a fingerprint mismatch detected after rollback.
      * @param scope Application namespace.
      * @param action Full protected execution.
      * @return The exact execution result, after transaction completion.
@@ -56,7 +56,14 @@ class MicrometerOnceInstrumentation(
         return observation.observe(
             Supplier {
                 try {
-                    action().also { context.outcome = if (it.wasExecuted()) "executed" else "duplicate" }
+                    action().also {
+                        context.outcome =
+                            when (it) {
+                                is IdempotencyResult.Executed -> "executed"
+                                is IdempotencyResult.Duplicate -> "duplicate"
+                                is IdempotencyResult.Mismatch -> "mismatch"
+                            }
+                    }
                 } catch (failure: Throwable) {
                     context.outcome = "error"
                     throw failure

@@ -11,10 +11,11 @@ import kotlin.reflect.KClass
  * Protects a public Spring bean method with a local database transaction and marker.
  *
  * Methods return `void`/Kotlin `Unit`, or the parameterized [IdempotencyResult] interface. A result
- * body returns [Executed]; the proxy supplies [Duplicate] when the body is skipped. Void methods
- * discard that same result. Null wrappers and application-supplied duplicates cause an
- * IllegalStateException and rollback before commit. An Executed value may itself be null.
- * Calls must pass through a Spring proxy; self-invocation is unsupported.
+ * body returns [Executed], whose value may be null. The proxy supplies [Duplicate] for a retry or
+ * [IdempotencyResult.Mismatch] when an [IdempotencyFingerprint] comparison detects changed content.
+ * Void methods skip the body and return normally in both cases. Returning a null wrapper or a skipped
+ * outcome from the body raises [IllegalStateException] and rolls back the transaction.
+ * Calls must pass through a Spring proxy.
  *
  * With Spring asynchronous method execution enabled, async adapters must return void/Unit. Once
  * starts and completes its own transaction on the worker thread. Existing transactions are rejected.

@@ -87,7 +87,8 @@ class PostgresOnceIntegrationTest : AbstractOnceIntegrationTest() {
                 idempotency_hash CHAR(64) PRIMARY KEY,
                 scope VARCHAR(200) NOT NULL,
                 created_at TIMESTAMP(6) NOT NULL,
-                expires_at TIMESTAMP(6)
+                expires_at TIMESTAMP(6),
+                request_fingerprint VARCHAR(512)
             ) PARTITION BY RANGE (idempotency_hash)
             """.trimIndent(),
         )
