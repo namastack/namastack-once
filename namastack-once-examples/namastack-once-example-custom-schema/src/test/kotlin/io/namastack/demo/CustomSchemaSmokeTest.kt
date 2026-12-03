@@ -24,7 +24,7 @@ class CustomSchemaSmokeTest {
         val first = orders.handle(command)
         val duplicate = orders.handle(command)
 
-        assertThat(first.fold({ it.id }, { "duplicate" })).isEqualTo(command.orderId)
+        assertThat(first.fold({ it.id }, { "duplicate" }, { "mismatch" })).isEqualTo(command.orderId)
         assertThat(duplicate.wasExecuted()).isFalse()
         assertThat(orderCount(command.orderId)).isEqualTo(1)
         assertThat(markerCount()).isEqualTo(markersBefore + 1)

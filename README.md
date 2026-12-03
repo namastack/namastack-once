@@ -75,6 +75,38 @@ are outside that transaction. Once owns the transaction, so invoke it outside an
 
 ---
 
+## Request fingerprinting
+
+Run the [payment fingerprinting example](namastack-once-examples/namastack-once-example-fingerprinting)
+to see both APIs handle a retry with a new trace ID and a retry with a changed amount.
+
+Mark one parameter with `@IdempotencyFingerprint`. Spring selects
+an `IdempotencyFingerprintProvider<T>` bean for the parameter type. Use the
+annotation's `provider` or `providerBean` attribute to select a specific provider.
+A payment provider, for example, can fingerprint the amount and currency of
+a command and ignore its trace ID. Providers return stable strings suitable
+for storage and can override `version()` when their computation changes.
+
+Programmatic callers supply one value and its provider version. Kotlin callers can omit version `1`.
+
+```kotlin
+val request = IdempotencyRequest.of("order.create", command.requestId)
+    .withFingerprint(provider.fingerprint(command), provider.version())
+val result = once.execute(request) { orderService.create(command) }
+```
+
+A retry with comparable but different content returns `IdempotencyResult.Mismatch`.
+The original marker still protects the key. Equal fingerprints, older markers
+without fingerprints, and incompatible versions produce `Duplicate`. Annotated
+`void` and `Unit` methods skip the body in both cases. Result-returning callers
+can handle each outcome with `fold(onExecuted, onDuplicate, onMismatch)`.
+
+Before deploying Once 0.2.0 with an **existing JDBC marker table**, add the nullable
+`request_fingerprint` column using the type in the bundled schema for your
+database. Every marker insert uses this column. Once checks that the encoded fingerprint, including its version, fits
+in 512 ASCII characters before reservation. Schema initialization creates new tables only. Existing MongoDB
+markers need no migration.
+
 ## Documentation
 
 User documentation is maintained in a separate repository. This repository contains runnable examples

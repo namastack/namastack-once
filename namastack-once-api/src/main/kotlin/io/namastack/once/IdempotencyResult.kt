@@ -20,25 +20,30 @@ sealed interface IdempotencyResult<T> {
      * Results returned by Once follow transaction completion. Constructing this wrapper in an
      * annotated method does not itself commit the transaction.
      *
-     * @return True for [Executed], false for [Duplicate].
+     * @return True for [Executed], false for [Duplicate] and [Mismatch].
      */
-    fun wasExecuted(): Boolean
+    fun wasExecuted(): Boolean = this is Executed
 
     /**
-     * Maps either normal outcome to an application-specific response.
+     * Maps this outcome to an application-specific response.
      *
-     * Only the matching function is invoked. Duplicate handling receives invocation metadata,
-     * because Once does not persist or replay a previously computed business value.
-     *
-     * @param R Type of the mapped application response.
-     * @param onExecuted Maps the value returned by a newly executed action.
-     * @param onDuplicate Maps the context of an invocation skipped as a duplicate.
-     * @return The value produced by the function matching this outcome.
+     * @param R Type of the mapped response.
+     * @param onExecuted Maps the value returned by the action.
+     * @param onDuplicate Maps the context of a duplicate invocation.
+     * @param onMismatch Maps the context of a fingerprint mismatch.
+     * @return The value produced by the function for this outcome.
+     * @since 0.2.0
      */
     fun <R> fold(
         onExecuted: Function<in T, out R>,
         onDuplicate: Function<in IdempotencyDuplicateContext, out R>,
-    ): R
+        onMismatch: Function<in IdempotencyDuplicateContext, out R>,
+    ): R =
+        when (this) {
+            is Executed -> onExecuted.apply(value)
+            is Duplicate -> onDuplicate.apply(context)
+            is Mismatch -> onMismatch.apply(context)
+        }
 
     /**
      * The new business value. Once returns this outcome after committing the action and marker.
@@ -52,30 +57,13 @@ sealed interface IdempotencyResult<T> {
     @JvmRecord
     data class Executed<T>(
         val value: T,
-    ) : IdempotencyResult<T> {
-        /**
-         * Identifies this outcome as an action that returned normally.
-         *
-         * @return True for this executed outcome.
-         */
-        override fun wasExecuted(): Boolean = true
-
-        /**
-         * Maps the newly computed business value through the execution branch.
-         *
-         * @param R Type of the mapped application response.
-         * @param onExecuted Function invoked with this outcome's value.
-         * @param onDuplicate Unused duplicate branch retained by the shared result contract.
-         * @return The response produced by the execution mapping.
-         */
-        override fun <R> fold(
-            onExecuted: Function<in T, out R>,
-            onDuplicate: Function<in IdempotencyDuplicateContext, out R>,
-        ): R = onExecuted.apply(value)
-    }
+    ) : IdempotencyResult<T>
 
     /**
-     * A skipped invocation protected by a stored marker.
+     * A skipped invocation for an identity already reserved by another call.
+     *
+     * Once returns this outcome when fingerprints match or comparison is unavailable. This includes
+     * a marker removed by cleanup between the failed reservation and the fingerprint read.
      *
      * @param T Business value type shared with the corresponding executed result.
      * @property context Identity metadata for an application-specific duplicate decision.
@@ -86,27 +74,21 @@ sealed interface IdempotencyResult<T> {
     @JvmRecord
     data class Duplicate<T>(
         val context: IdempotencyDuplicateContext,
-    ) : IdempotencyResult<T> {
-        /**
-         * Identifies this outcome as a skipped application action.
-         *
-         * @return False for this duplicate outcome.
-         */
-        override fun wasExecuted(): Boolean = false
+    ) : IdempotencyResult<T>
 
-        /**
-         * Maps the current invocation context through the duplicate branch.
-         *
-         * @param R Type of the mapped application response.
-         * @param onExecuted Unused execution branch retained by the shared result contract.
-         * @param onDuplicate Function invoked with this skipped invocation's context.
-         * @return The response produced by the duplicate mapping.
-         */
-        override fun <R> fold(
-            onExecuted: Function<in T, out R>,
-            onDuplicate: Function<in IdempotencyDuplicateContext, out R>,
-        ): R = onDuplicate.apply(context)
-    }
+    /**
+     * A skipped invocation whose fingerprint differs from the stored value for the same provider version.
+     *
+     * @param T Business value type shared with the corresponding executed result.
+     * @property context Scope, key, and key hash of the current invocation.
+     *
+     * @author Roland Beisel
+     * @since 0.2.0
+     */
+    @JvmRecord
+    data class Mismatch<T>(
+        val context: IdempotencyDuplicateContext,
+    ) : IdempotencyResult<T>
 
     companion object {
         /**

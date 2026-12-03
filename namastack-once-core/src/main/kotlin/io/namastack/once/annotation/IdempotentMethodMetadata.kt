@@ -15,6 +15,7 @@ import java.lang.reflect.Method
  * @property operations Fixed execution service selected by operationsBean or Spring's default bean resolution.
  * @property retentionPolicy Policy applied to new marker reservations.
  * @property returnsVoid Whether the adapter discards the core result on normal return.
+ * @property fingerprintParameter Optional parameter and provider used to fingerprint the request.
  *
  * @author Roland Beisel
  * @since 0.1.0
@@ -27,4 +28,5 @@ internal data class IdempotentMethodMetadata(
     val operations: IdempotencyOperations,
     val retentionPolicy: IdempotencyRetentionPolicy,
     val returnsVoid: Boolean,
+    val fingerprintParameter: FingerprintParameter?,
 )

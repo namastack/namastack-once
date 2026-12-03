@@ -53,13 +53,14 @@ import javax.sql.DataSource
 
 @Tag("database")
 @Testcontainers
-class MongoOnceIntegrationTest {
+class MongoOnceIntegrationTest : OnceFingerprintContract {
     private lateinit var client: MongoClient
     private lateinit var factory: MongoDatabaseFactory
     private lateinit var mongo: MongoTemplate
     private lateinit var manager: MongoTransactionManager
     private lateinit var repository: MongoIdempotencyMarkerRepository
-    private lateinit var once: DefaultIdempotencyOperations
+    override lateinit var once: DefaultIdempotencyOperations
+        private set
     private lateinit var clock: MutableOnceClock
 
     @BeforeEach
@@ -134,7 +135,7 @@ class MongoOnceIntegrationTest {
                 "fresh"
             }
         val duplicate = once.execute<String>(identity) { error("duplicate must skip") }
-        assertThat(first.fold({ it }, { "duplicate" })).isEqualTo("fresh")
+        assertThat(first.fold({ it }, { "duplicate" }, { "mismatch" })).isEqualTo("fresh")
         assertThat(duplicate.wasExecuted()).isFalse()
         assertThat(markers()).isEqualTo(1)
         assertThat(effects()).isEqualTo(1)
