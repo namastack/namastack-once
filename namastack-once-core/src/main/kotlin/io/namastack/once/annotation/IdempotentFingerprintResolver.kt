@@ -1,7 +1,7 @@
 package io.namastack.once.annotation
 
 import io.namastack.once.IdempotencyFingerprintProvider
-import org.springframework.aop.support.AopUtils
+import org.springframework.aop.framework.AopProxyUtils
 import org.springframework.beans.factory.NoSuchBeanDefinitionException
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory
 import org.springframework.core.ResolvableType
@@ -14,7 +14,7 @@ import java.lang.reflect.Method
  * Matching interface and superclass declarations can supply the parameter annotation.
  * Repeated annotations on the same parameter must select the same provider.
  *
- * @param beanFactory Registry used to select provider beans or construct an explicit provider class.
+ * @param beanFactory Registry used to select provider beans by subject type or bean name.
  *
  * @author Roland Beisel
  * @since 0.2.0
@@ -31,7 +31,7 @@ internal class IdempotentFingerprintResolver(
      * @param targetClass Application class used to resolve the parameter's generic type.
      * @return The validated binding, or null when the method has no fingerprint annotation.
      * @throws IllegalArgumentException if declarations conflict or the provider cannot accept the parameter type.
-     * @throws org.springframework.beans.BeansException if Spring cannot select or construct the provider.
+     * @throws org.springframework.beans.BeansException if Spring cannot resolve the provider bean.
      */
     fun resolve(
         declarations: List<Method>,
@@ -44,8 +44,9 @@ internal class IdempotentFingerprintResolver(
         }
         val (index, annotation) = parameters.singleOrNull() ?: return null
         val subjectType = resolveSubjectType(method, index, targetClass)
-        val provider = resolveProvider(annotation, subjectType)
-        val inputType = providerInputType(provider, annotation.providerBean)
+        val beanName = annotation.providerBean
+        val provider = resolveProvider(beanName, subjectType)
+        val inputType = providerInputType(provider, beanName)
         require(inputType.resolve() == null || inputType.isAssignableFrom(subjectType)) {
             "Fingerprint provider for $inputType cannot accept parameter of type $subjectType"
         }
@@ -68,17 +69,10 @@ internal class IdempotentFingerprintResolver(
     }
 
     private fun resolveProvider(
-        annotation: IdempotencyFingerprint,
+        beanName: String,
         subjectType: ResolvableType,
     ): IdempotencyFingerprintProvider<*> {
-        val providerClass = annotation.provider.java
-        if (annotation.providerBean.isNotEmpty()) {
-            require(providerClass == providerInterface) { "Choose provider or providerBean, not both" }
-            return beanFactory.getBean(annotation.providerBean, providerInterface)
-        }
-        if (providerClass != providerInterface) {
-            return beanFactory.getBeanProvider(providerClass).ifAvailable ?: beanFactory.createBean(providerClass)
-        }
+        if (beanName.isNotEmpty()) return beanFactory.getBean(beanName, providerInterface)
 
         val requiredType = ResolvableType.forClassWithGenerics(providerInterface, subjectType)
 
@@ -89,7 +83,7 @@ internal class IdempotentFingerprintResolver(
         provider: IdempotencyFingerprintProvider<*>,
         beanName: String,
     ): ResolvableType {
-        val implementation = ResolvableType.forClass(providerInterface, AopUtils.getTargetClass(provider))
+        val implementation = ResolvableType.forClass(providerInterface, AopProxyUtils.ultimateTargetClass(provider))
         if (beanName.isEmpty() || !implementation.hasUnresolvableGenerics()) return implementation.getGeneric()
 
         // A lambda can erase the input type that its @Bean factory method declares.
@@ -97,7 +91,7 @@ internal class IdempotentFingerprintResolver(
             val declaredType = beanFactory.getMergedBeanDefinition(beanName).resolvableType
             declaredType.`as`(providerInterface).getGeneric()
         } catch (_: NoSuchBeanDefinitionException) {
-            // A manually registered singleton has no bean definition.
+            // Manually registered singletons can lack bean definition metadata.
             implementation.getGeneric()
         }
     }

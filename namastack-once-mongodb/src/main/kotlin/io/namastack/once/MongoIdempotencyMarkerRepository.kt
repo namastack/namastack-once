@@ -1,5 +1,6 @@
 package io.namastack.once
 
+import com.mongodb.ReadPreference
 import io.namastack.once.instrumentation.OnceInstrumentation
 import org.bson.Document
 import org.springframework.dao.DuplicateKeyException
@@ -79,14 +80,18 @@ class MongoIdempotencyMarkerRepository(
 
     /**
      * Reads the fingerprint field after the conflicting document insert has rolled back.
+     * The primary read observes the marker even when the application template prefers secondaries.
      *
      * @param keyHash Stored identity digest of the conflicting reservation.
      * @return The encoded fingerprint, or null if the marker or its fingerprint is absent.
      * @since 0.2.0
      */
     override fun findRequestFingerprint(keyHash: String): String? {
-        val query = Query(Criteria.where("_id").`is`(keyHash))
+        val query =
+            Query(Criteria.where("_id").`is`(keyHash))
+                .withReadPreference(ReadPreference.primary())
         query.fields().include("requestFingerprint")
+
         return mongoTemplate
             .findOne(
                 query,

@@ -80,9 +80,9 @@ are outside that transaction. Once owns the transaction, so invoke it outside an
 Run the [payment fingerprinting example](namastack-once-examples/namastack-once-example-fingerprinting)
 to see both APIs handle a retry with a new trace ID and a retry with a changed amount.
 
-Mark one parameter with `@IdempotencyFingerprint`. Spring selects
-an `IdempotencyFingerprintProvider<T>` bean for the parameter type. Use the
-annotation's `provider` or `providerBean` attribute to select a specific provider.
+Register an `IdempotencyFingerprintProvider<T>` as a Spring bean and mark one
+parameter with `@IdempotencyFingerprint`. Spring selects the provider by the
+parameter type and honors `@Primary`. Use `providerBean` to select a specific bean by name.
 A payment provider, for example, can fingerprint the amount and currency of
 a command and ignore its trace ID. Providers return stable strings suitable
 for storage and can override `version()` when their computation changes.
