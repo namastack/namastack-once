@@ -5,7 +5,7 @@ import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.junit.jupiter.api.Test
 
 class RequestFingerprintCodecTest {
-    private val fingerprint = RequestFingerprint("a")
+    private val encoded = RequestFingerprintCodec.encode(RequestFingerprint("a"))
 
     @Test
     fun `rejects oversized input before UTF-8 conversion`() {
@@ -27,17 +27,18 @@ class RequestFingerprintCodecTest {
 
     @Test
     fun `encodes and compares a single versioned value including an empty value`() {
-        assertThat(RequestFingerprintCodec.encode(fingerprint)).isEqualTo("v1/1:YQ")
-        assertThat(RequestFingerprintCodec.isMismatch(fingerprint, "v1/1:YQ")).isFalse()
-        assertThat(RequestFingerprintCodec.isMismatch(fingerprint, "v1/1:")).isTrue()
+        assertThat(encoded).isEqualTo("v1/1:YQ")
+        assertThat(RequestFingerprintCodec.isMismatch(encoded, "v1/1:YQ")).isFalse()
+        assertThat(RequestFingerprintCodec.isMismatch(encoded, "v1/1:Yg")).isTrue()
+        assertThat(RequestFingerprintCodec.isMismatch(encoded, "v1/1:")).isTrue()
         assertThat(RequestFingerprintCodec.encode(RequestFingerprint("", 2))).isEqualTo("v1/2:")
     }
 
     @Test
-    fun `missing malformed and incompatible fingerprints produce no mismatch`() {
-        for (stored in listOf(null, "v2/1:Yg", "v1/2:Yg", "v1/1", "v1/1:!", "v1/1:_w", "v1/1:YR", "v1/1:Yg,2:")) {
+    fun `missing and incompatible fingerprints produce no mismatch`() {
+        for (stored in listOf(null, "v2/1:Yg", "v1/2:Yg", "v1/12:Yg", "v1/1")) {
             assertThat(
-                RequestFingerprintCodec.isMismatch(fingerprint, stored),
+                RequestFingerprintCodec.isMismatch(encoded, stored),
             ).describedAs("stored %s", stored).isFalse()
         }
     }
