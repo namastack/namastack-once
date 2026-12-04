@@ -8,8 +8,8 @@ import io.namastack.once.retention.IdempotencyRetentionPolicy
  *
  * @property scope Stable, non-blank key namespace, at most 200 UTF-16 characters.
  * @property key Non-null application key, converted to a canonical non-blank string before execution.
- * @property retentionPolicy Computes the earliest cleanup time for new reservations; [of] selects unlimited retention.
  * @property fingerprint Optional fingerprint of the request content, including its provider version.
+ * @property retentionPolicy Computes the earliest cleanup time for new reservations; [of] selects unlimited retention.
  * @throws IllegalArgumentException if the scope is blank or exceeds 200 UTF-16 characters.
  *
  * @author Roland Beisel
@@ -19,8 +19,8 @@ import io.namastack.once.retention.IdempotencyRetentionPolicy
 data class IdempotencyRequest(
     val scope: String,
     val key: Any,
+    val fingerprint: RequestFingerprint?,
     val retentionPolicy: IdempotencyRetentionPolicy,
-    val fingerprint: RequestFingerprint? = null,
 ) {
     init {
         require(scope.isNotBlank()) { "Idempotency scope must not be blank" }
@@ -65,6 +65,7 @@ data class IdempotencyRequest(
             IdempotencyRequest(
                 scope = scope,
                 key = key,
+                fingerprint = null,
                 retentionPolicy = ForeverIdempotencyRetentionPolicy,
             )
     }

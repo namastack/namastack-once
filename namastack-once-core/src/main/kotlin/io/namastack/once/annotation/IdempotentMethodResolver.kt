@@ -123,10 +123,10 @@ class IdempotentMethodResolver(
             scope = annotation.scope,
             keyExpression = annotation.key.takeIf { it.isNotBlank() }?.let(expressionParser::parseExpression),
             keyParameterIndex = keyParameterIndex,
+            fingerprintParameter = fingerprintResolver.resolve(declarations, targetClass),
             operations = operations,
             retentionPolicy = retentionPolicyResolver.resolve(annotation),
             returnsVoid = returnsVoid(method),
-            fingerprintParameter = fingerprintResolver.resolve(declarations, targetClass),
         )
     }
 

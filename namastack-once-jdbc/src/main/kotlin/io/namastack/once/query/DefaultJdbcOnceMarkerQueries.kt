@@ -16,8 +16,8 @@ internal abstract class DefaultJdbcOnceMarkerQueries(
 ) : JdbcOnceMarkerQueries {
     override val insertMarker: String =
         """
-        INSERT INTO $tableName (idempotency_hash, scope, created_at, expires_at, request_fingerprint)
-        VALUES (:keyHash, :scope, :createdAt, :expiresAt, :requestFingerprint)
+        INSERT INTO $tableName (idempotency_hash, scope, request_fingerprint, created_at, expires_at)
+        VALUES (:keyHash, :scope, :requestFingerprint, :createdAt, :expiresAt)
         """.trimIndent()
 
     override val selectRequestFingerprint: String =
