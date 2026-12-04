@@ -249,8 +249,8 @@ class JdbcOnceSchemaAutoConfigurationTest {
             """
             CREATE TABLE $tableName (
                 idempotency_hash CHAR(64) PRIMARY KEY,
-                request_fingerprint VARCHAR(512),
                 scope VARCHAR(200) NOT NULL,
+                request_fingerprint VARCHAR(512),
                 created_at TIMESTAMP(6) NOT NULL,
                 expires_at TIMESTAMP(6)
             )

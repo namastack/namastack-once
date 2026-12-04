@@ -47,8 +47,8 @@ class IdempotentMethodInterceptor(
             IdempotencyRequest(
                 scope = methodMetadata.scope,
                 key = invocationKey,
-                retentionPolicy = methodMetadata.retentionPolicy,
                 fingerprint = fingerprint,
+                retentionPolicy = methodMetadata.retentionPolicy,
             )
 
         val executionResult =

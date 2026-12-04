@@ -90,9 +90,9 @@ class JdbcIdempotencyMarkerRepository(
         return try {
             jdbcClient
                 .sql(queries.insertMarker)
-                .param("requestFingerprint", marker.requestFingerprint, VARCHAR)
                 .param("keyHash", marker.keyHash)
                 .param("scope", marker.scope)
+                .param("requestFingerprint", marker.requestFingerprint, VARCHAR)
                 .param("createdAt", marker.createdAt.toUtcTimestamp(), TIMESTAMP)
                 .param("expiresAt", marker.expiresAt?.toUtcTimestamp(), TIMESTAMP)
                 .update()
