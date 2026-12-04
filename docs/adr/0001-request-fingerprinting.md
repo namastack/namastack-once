@@ -55,12 +55,14 @@ provider version when it changes.
 
 Adopt option 3, application-computed fingerprints.
 
-- An annotated method may mark one parameter with `@IdempotencyFingerprint`.
-  Once resolves a Spring provider bean by parameter type or the explicit
-  `providerBean` name. Multiple marked parameters fail method validation at startup.
+- An annotated method may mark several parameters with `@IdempotencyFingerprint`.
+  Each supplies one part, in method signature order. Once resolves an existing
+  Spring provider bean by parameter type, the `provider` class or the
+  `providerBean` name. Marks on matching interface, superclass and implementation
+  methods are combined. Invalid declarations fail at startup.
 - Each operation has one optional fingerprint with ordered parts. Every
   part has a value and its own version (default `1`). A provider can select and
-  normalize any fields of its subject. An annotated method supplies one part.
+  normalize any fields of its subject.
   Programmatic callers pass a single part to `IdempotencyRequest.withFingerprint`
   or combine several with `RequestFingerprint.builder()`.
 - Store the part versions and one SHA-256 hash over all values in a nullable

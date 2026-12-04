@@ -2,6 +2,7 @@ package io.namastack.once.annotation
 
 import io.namastack.once.IdempotencyRequest
 import io.namastack.once.IdempotencyResult
+import io.namastack.once.RequestFingerprint
 import org.aopalliance.intercept.MethodInterceptor
 import org.aopalliance.intercept.MethodInvocation
 import org.springframework.aop.support.AopUtils
@@ -42,7 +43,7 @@ class IdempotentMethodInterceptor(
         val targetClass = AopUtils.getTargetClass(target)
         val methodMetadata = methodResolver.resolve(invocation.method, targetClass)
         val invocationKey = resolveInvocationKey(invocation, target, methodMetadata)
-        val fingerprint = methodMetadata.fingerprintParameter?.computeFingerprint(invocation.arguments)
+        val fingerprint = computeFingerprint(invocation, methodMetadata)
         val request =
             IdempotencyRequest(
                 scope = methodMetadata.scope,
@@ -82,6 +83,18 @@ class IdempotentMethodInterceptor(
             }
 
         return requireNotNull(invocationKey) { "Idempotency key must not be null" }
+    }
+
+    private fun computeFingerprint(
+        invocation: MethodInvocation,
+        methodMetadata: IdempotentMethodMetadata,
+    ): RequestFingerprint? {
+        if (methodMetadata.fingerprintParameters.isEmpty()) return null
+
+        val builder = RequestFingerprint.builder()
+        methodMetadata.fingerprintParameters.forEach { it.addPart(builder, invocation.arguments) }
+
+        return builder.build()
     }
 
     private fun invokeProtectedMethod(

@@ -162,17 +162,38 @@ class AnnotationCompatibilityIntegrationTest {
     }
 
     @Test
-    fun `rejects two fingerprint parameters even across interface and implementation`() {
-        assertThatThrownBy { resolver.validateClass(InvalidFingerprintHandler::class.java) }
-            .isInstanceOf(IllegalArgumentException::class.java)
-            .hasMessageContaining("at most one @IdempotencyFingerprint parameter")
+    fun `combines fingerprint parameters from interface and implementation`() {
+        val payments = PaymentFingerprint()
+        val tenants = TenantFingerprint()
+        beanFactory.registerSingleton("payments", payments)
+        beanFactory.registerSingleton("tenants", tenants)
+        val handler = proxy(TenantPaymentHandler())
+        val payment = Payment(7, "eur", "trace")
+        assertThat(handler.pay("key", "Acme", payment, "first")).isEqualTo(IdempotencyResult.executed("created"))
+
+        val fingerprint =
+            RequestFingerprint
+                .builder()
+                .add("acme", tenants)
+                .add(payment, payments)
+                .build()
+        val request = IdempotencyRequest.of("combined", "key").withFingerprint(fingerprint)
+        assertThat(jdbc.queryForObject<String>("SELECT request_fingerprint FROM once_marker")).startsWith("1,9:")
+        assertThat(once.executeWithoutResult(request) { error("must skip") })
+            .isInstanceOf(IdempotencyResult.Duplicate::class.java)
+        assertThat(handler.pay("key", "ACME", payment, "second")).isInstanceOf(IdempotencyResult.Duplicate::class.java)
+        assertThat(handler.pay("key", "other", payment, "first")).isInstanceOf(IdempotencyResult.Mismatch::class.java)
+        assertThat(handler.pay("key", "Acme", payment.copy(amount = 8), "first"))
+            .isInstanceOf(IdempotencyResult.Mismatch::class.java)
     }
 
     @Test
     fun `a repeated fingerprint annotation must select the same provider`() {
-        assertThatThrownBy { resolver.validateClass(ConflictingProviderHandler::class.java) }
-            .isInstanceOf(IllegalArgumentException::class.java)
-            .hasMessageContaining("consistent provider")
+        for (handler in listOf(ConflictingProviderHandler::class.java, ConflictingProviderClassHandler::class.java)) {
+            assertThatThrownBy { resolver.validateClass(handler) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessageContaining("must select the same provider")
+        }
     }
 
     data class Payment(
@@ -195,10 +216,33 @@ class AnnotationCompatibilityIntegrationTest {
         ): IdempotencyResult<String>
     }
 
-    open class InvalidFingerprintHandler : FingerprintPort {
-        override fun handle(
-            @IdempotencyFingerprint key: String,
+    class TenantFingerprint : IdempotencyFingerprintProvider<String> {
+        override fun fingerprint(subject: String) = subject.lowercase()
+    }
+
+    interface TenantPaymentPort {
+        @Idempotent(scope = "combined")
+        fun pay(
+            @IdempotencyKey key: String,
+            tenant: String,
+            @IdempotencyFingerprint payment: Payment,
+            traceId: String,
+        ): IdempotencyResult<String>
+    }
+
+    open class TenantPaymentHandler : TenantPaymentPort {
+        override fun pay(
+            key: String,
+            @IdempotencyFingerprint(provider = TenantFingerprint::class) tenant: String,
             payment: Payment,
+            traceId: String,
+        ): IdempotencyResult<String> = IdempotencyResult.executed("created")
+    }
+
+    open class ConflictingProviderClassHandler : FingerprintPort {
+        override fun handle(
+            key: String,
+            @IdempotencyFingerprint(provider = PaymentFingerprint::class) payment: Payment,
         ): IdempotencyResult<String> = IdempotencyResult.executed("created")
     }
 
