@@ -8,7 +8,7 @@ BEGIN
             CREATE TABLE once_marker (
                 idempotency_hash CHAR(64) NOT NULL PRIMARY KEY,
                 scope VARCHAR2(200 CHAR) NOT NULL,
-                request_fingerprint VARCHAR2(512 BYTE) NULL,
+                request_fingerprint VARCHAR2(255 BYTE) NULL,
                 created_at TIMESTAMP(6) NOT NULL,
                 expires_at TIMESTAMP(6) NULL
             )';

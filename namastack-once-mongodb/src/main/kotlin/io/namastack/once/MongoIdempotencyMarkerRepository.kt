@@ -85,7 +85,7 @@ class MongoIdempotencyMarkerRepository
          * The primary read observes the marker even when the application template prefers secondaries.
          *
          * @param keyHash Stored identity digest of the conflicting reservation.
-         * @return The encoded fingerprint, or null if the marker or its fingerprint is absent.
+         * @return The stored fingerprint, or null if the marker or its fingerprint is absent.
          * @since 0.2.0
          */
         override fun findRequestFingerprint(keyHash: String): String? {

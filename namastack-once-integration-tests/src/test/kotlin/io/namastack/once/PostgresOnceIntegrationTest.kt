@@ -86,7 +86,7 @@ class PostgresOnceIntegrationTest : AbstractOnceIntegrationTest() {
             CREATE TABLE partitioned_marker (
                 idempotency_hash CHAR(64) PRIMARY KEY,
                 scope VARCHAR(200) NOT NULL,
-                request_fingerprint VARCHAR(512),
+                request_fingerprint VARCHAR(255),
                 created_at TIMESTAMP(6) NOT NULL,
                 expires_at TIMESTAMP(6)
             ) PARTITION BY RANGE (idempotency_hash)

@@ -26,7 +26,7 @@ class IdempotencyMarkerFactoryTest {
             IdempotencyMarker(
                 keyHash = "a8ee7ac9b4ad3c16d67488f05481851d3c5166572716db8f522f79889a294f10",
                 scope = "invoice.create",
-                requestFingerprint = "v1/2:YQ",
+                requestFingerprint = "2:72ff6b02949dad95006c343e3db3150090d3afb49f6bbdb92fdc17607997a85c",
                 createdAt = createdAt,
                 expiresAt = createdAt.plus(Duration.ofDays(1)),
             ),

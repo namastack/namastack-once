@@ -24,7 +24,7 @@ interface IdempotencyOperations {
      * Existing transactions, including nested Once calls and completion callbacks, are rejected.
      * Business services called by the action may join the transaction owned by Once.
      * For a fingerprinted request, Once reads the stored fingerprint after a conflicting reservation
-     * rolls back. Different values with the same provider version produce [IdempotencyResult.Mismatch].
+     * rolls back. Different values with the same part versions produce [IdempotencyResult.Mismatch].
      *
      * The callback returns a business value, which may be null. Once wraps it in [Executed].
      * Returned result objects are business values too and are wrapped without special treatment.
@@ -41,7 +41,7 @@ interface IdempotencyOperations {
      * @param request Invocation identity, retention policy, and optional request fingerprint.
      * @param action Synchronous work returning the newly computed business value.
      * @return [Executed] with the new value, [Duplicate] for a retry, or [IdempotencyResult.Mismatch] for changed content.
-     * @throws IllegalArgumentException if the identity or retention policy is invalid, or the encoded fingerprint exceeds 512 characters.
+     * @throws IllegalArgumentException if the identity or retention policy is invalid.
      * @throws IllegalStateException if a transaction is already active or ownership checks fail.
      */
     fun <T> execute(

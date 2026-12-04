@@ -34,7 +34,9 @@ class IdempotentFingerprintResolverTest {
 
             val parameter = requireNotNull(resolver.resolve(listOf(method), Handler::class.java))
 
-            assertThat(parameter.computeFingerprint(arrayOf("key", 42))).isEqualTo(RequestFingerprint("primary-42"))
+            assertThat(
+                parameter.computeFingerprint(arrayOf("key", 42)),
+            ).isEqualTo(RequestFingerprint.builder().add("primary-42").build())
         }
     }
 
@@ -56,7 +58,9 @@ class IdempotentFingerprintResolverTest {
         val parameter = requireNotNull(resolver.resolve(listOf(method), Handler::class.java))
 
         assertThat(AopUtils.isJdkDynamicProxy(proxy)).isTrue()
-        assertThat(parameter.computeFingerprint(arrayOf(" input "))).isEqualTo(RequestFingerprint("proxied:input"))
+        assertThat(
+            parameter.computeFingerprint(arrayOf(" input ")),
+        ).isEqualTo(RequestFingerprint.builder().add("proxied:input").build())
     }
 
     class Providers {

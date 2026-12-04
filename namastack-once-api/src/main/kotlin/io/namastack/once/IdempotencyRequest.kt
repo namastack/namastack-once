@@ -8,7 +8,7 @@ import io.namastack.once.retention.IdempotencyRetentionPolicy
  *
  * @property scope Stable, non-blank key namespace, at most 200 UTF-16 characters.
  * @property key Non-null application key, converted to a canonical non-blank string before execution.
- * @property fingerprint Optional fingerprint of the request content, including its provider version.
+ * @property fingerprint Optional fingerprint of the request content, consisting of versioned parts.
  * @property retentionPolicy Computes the earliest cleanup time for new reservations; [of] selects unlimited retention.
  * @throws IllegalArgumentException if the scope is blank or exceeds 200 UTF-16 characters.
  *
@@ -36,17 +36,55 @@ data class IdempotencyRequest(
     fun withRetentionPolicy(policy: IdempotencyRetentionPolicy): IdempotencyRequest = copy(retentionPolicy = policy)
 
     /**
-     * Enables fingerprint comparison for this request.
+     * Selects the fingerprint compared for this request, replacing any other fingerprint.
      *
-     * @param value Application-computed fingerprint of the content that identifies an equivalent retry.
-     * @param version Version of the fingerprint computation. Defaults to 1.
+     * @param fingerprint One or more versioned parts identifying an equivalent retry.
      * @return A new request preserving the identity and retention policy.
      * @since 0.2.0
      */
+    fun withFingerprint(fingerprint: RequestFingerprint): IdempotencyRequest = copy(fingerprint = fingerprint)
+
+    /**
+     * Selects a fingerprint with a single application-computed part, replacing any other fingerprint.
+     *
+     * @param value Application-computed fingerprint of the content that identifies an equivalent retry.
+     * @param version Version of the fingerprint computation, at least 1. Defaults to 1.
+     * @return A new request preserving the identity and retention policy.
+     * @throws IllegalArgumentException if the version is less than 1.
+     * @since 0.2.0
+     */
+    @JvmOverloads
     fun withFingerprint(
         value: String,
         version: Int = 1,
-    ): IdempotencyRequest = copy(fingerprint = RequestFingerprint(value, version))
+    ): IdempotencyRequest =
+        withFingerprint(
+            RequestFingerprint
+                .builder()
+                .add(value, version)
+                .build(),
+        )
+
+    /**
+     * Selects a fingerprint with a single provider-computed part, replacing any other fingerprint.
+     *
+     * @param T Type of the fingerprinted subject.
+     * @param subject Input passed to the provider immediately.
+     * @param provider Computes the value and supplies its version.
+     * @return A new request preserving the identity and retention policy.
+     * @throws IllegalArgumentException if the provider version is less than 1.
+     * @since 0.2.0
+     */
+    fun <T> withFingerprint(
+        subject: T,
+        provider: IdempotencyFingerprintProvider<in T>,
+    ): IdempotencyRequest =
+        withFingerprint(
+            RequestFingerprint
+                .builder()
+                .add(subject, provider)
+                .build(),
+        )
 
     companion object {
         /**

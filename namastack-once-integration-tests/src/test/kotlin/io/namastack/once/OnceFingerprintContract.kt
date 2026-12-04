@@ -1,7 +1,6 @@
 package io.namastack.once
 
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.junit.jupiter.api.Test
 
 /** Fingerprint behavior shared by JDBC and MongoDB. */
@@ -14,8 +13,6 @@ interface OnceFingerprintContract {
         val original = key.withFingerprint("☕:,", 2)
         assertThat(once.execute(original) { "created" }).isEqualTo(IdempotencyResult.executed("created"))
 
-        fun retry(request: IdempotencyRequest) = once.executeWithoutResult(request) { error("must skip") }
-
         assertThat(retry(original)).isInstanceOf(IdempotencyResult.Duplicate::class.java)
         val mismatch = retry(key.withFingerprint("different", 2))
         assertThat(mismatch).isInstanceOf(IdempotencyResult.Mismatch::class.java)
@@ -26,20 +23,29 @@ interface OnceFingerprintContract {
     }
 
     @Test
-    fun `rejects oversized fingerprints before reservation and stores the largest supported value`() {
+    fun `compares several parts only when all versions match`() {
+        val key = IdempotencyRequest.of("fingerprint", "parts")
+
+        fun request(vararg parts: Pair<String, Int>) = key.withFingerprint(fingerprint(*parts))
+        once.executeWithoutResult(request("product" to 1, "10.00" to 3)) {}
+
+        assertThat(retry(request("product" to 1, "10.00" to 3))).isInstanceOf(IdempotencyResult.Duplicate::class.java)
+        assertThat(retry(request("product" to 1, "20.00" to 3))).isInstanceOf(IdempotencyResult.Mismatch::class.java)
+        assertThat(retry(request("product" to 1, "20.00" to 4))).isInstanceOf(IdempotencyResult.Duplicate::class.java)
+        assertThat(retry(request("product" to 1, "20.00" to 3, "EUR" to 1)))
+            .isInstanceOf(IdempotencyResult.Duplicate::class.java)
+    }
+
+    @Test
+    fun `stores and compares the largest supported fingerprint`() {
         val key = IdempotencyRequest.of("fingerprint", "size")
-        val largest = "a".repeat(380)
-        assertThatIllegalArgumentException()
-            .isThrownBy {
-                once.executeWithoutResult(key.withFingerprint(largest + "a")) { error("must skip") }
-            }.withMessageContaining("512")
-        val request = key.withFingerprint(largest)
+        val parts = Array(16) { "é".repeat(10_000) to Int.MAX_VALUE }
+        val request = key.withFingerprint(fingerprint(*parts))
         assertThat(once.executeWithoutResult(request) {}.wasExecuted()).isTrue()
-        assertThat(
-            once.executeWithoutResult(request) {
-                error("must skip")
-            },
-        ).isInstanceOf(IdempotencyResult.Duplicate::class.java)
+
+        assertThat(retry(request)).isInstanceOf(IdempotencyResult.Duplicate::class.java)
+        parts[15] = "different" to Int.MAX_VALUE
+        assertThat(retry(key.withFingerprint(fingerprint(*parts)))).isInstanceOf(IdempotencyResult.Mismatch::class.java)
     }
 
     @Test
@@ -47,11 +53,16 @@ interface OnceFingerprintContract {
         val request = IdempotencyRequest.of("fingerprint", "legacy")
         once.executeWithoutResult(request) {}
         for (value in listOf("first", "different")) {
-            val result =
-                once.executeWithoutResult(request.withFingerprint(value)) {
-                    error("must skip")
-                }
-            assertThat(result).isInstanceOf(IdempotencyResult.Duplicate::class.java)
+            assertThat(retry(request.withFingerprint(value))).isInstanceOf(IdempotencyResult.Duplicate::class.java)
         }
+    }
+
+    private fun retry(request: IdempotencyRequest) = once.executeWithoutResult(request) { error("must skip") }
+
+    private fun fingerprint(vararg parts: Pair<String, Int>): RequestFingerprint {
+        val builder = RequestFingerprint.builder()
+        parts.forEach { (value, version) -> builder.add(value, version) }
+
+        return builder.build()
     }
 }
