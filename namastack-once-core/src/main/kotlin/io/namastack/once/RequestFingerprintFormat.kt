@@ -1,7 +1,7 @@
 package io.namastack.once
 
 /**
- * Hashes and compares the fingerprint stored with a marker.
+ * Encodes and compares the fingerprint stored with a marker.
  *
  * The stored form is `<version>,<version>,...:<hash>`, for example `1,3:` followed by 64 hexadecimal
  * characters. It lists the version of every part, followed by one SHA-256 digest over all values in
@@ -13,14 +13,14 @@ package io.namastack.once
  * @author Roland Beisel
  * @since 0.2.0
  */
-internal object RequestFingerprintHasher {
+internal object RequestFingerprintFormat {
     /**
      * Creates the stored form before Once opens the reservation transaction.
      *
      * @param fingerprint Versioned parts describing this invocation.
      * @return ASCII representation suitable for marker storage.
      */
-    fun hash(fingerprint: RequestFingerprint): String {
+    fun encode(fingerprint: RequestFingerprint): String {
         val versions = fingerprint.parts.joinToString(",") { it.version.toString() }
         val valuesHash = LengthPrefixedSha256.hash(fingerprint.parts.map { it.value })
 
@@ -30,7 +30,7 @@ internal object RequestFingerprintHasher {
     /**
      * Compares a retry with the committed marker after the conflicting reservation rolls back.
      *
-     * @param current Stored form of the retry's fingerprint, produced by [hash].
+     * @param current Stored form of the retry's fingerprint, produced by [encode].
      * @param stored Stored form read from the marker, or null if unavailable.
      * @return True only when the format and all part versions match and the hashes differ.
      */

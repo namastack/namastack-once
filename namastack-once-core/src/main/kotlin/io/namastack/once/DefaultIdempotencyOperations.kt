@@ -66,33 +66,34 @@ class DefaultIdempotencyOperations
                 }
 
                 val marker = markerFactory.create(request)
+                val result = executeInTransaction(request, marker, action)
 
-                executeInTransaction(request, marker, action)
+                detectMismatch(result, marker)
             }
 
         private fun <T> executeInTransaction(
             request: IdempotencyRequest,
             marker: IdempotencyMarker,
             action: Supplier<T>,
-        ): IdempotencyResult<T> {
-            val result =
-                try {
-                    transactionTemplate.execute { status ->
-                        validateOwnedTransaction(status)
-                        reserveAndExecute(request, marker, status, action)
-                    }
-                } catch (failure: IdempotencyActionFailure) {
-                    throw failure.original
+        ): IdempotencyResult<T> =
+            try {
+                transactionTemplate.execute { status ->
+                    validateOwnedTransaction(status)
+                    reserveAndExecute(request, marker, status, action)
                 }
-
-            // A uniqueness violation can poison the transaction. Read only once rollback has completed.
-            if (result is Duplicate && marker.requestFingerprint != null) {
-                val stored = repository.findRequestFingerprint(marker.keyHash)
-                if (RequestFingerprintHasher.isMismatch(marker.requestFingerprint, stored)) {
-                    return Mismatch(result.context)
-                }
+            } catch (failure: IdempotencyActionFailure) {
+                throw failure.original
             }
-            return result
+
+        private fun validateOwnedTransaction(status: TransactionStatus) {
+            check(status.isNewTransaction) { "Once must own a new transaction; joining transactions is unsupported" }
+            check(!status.isRollbackOnly && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+                "Once requires a writable transaction that can commit"
+            }
+            check(
+                TransactionSynchronizationManager.isActualTransactionActive() &&
+                    TransactionSynchronizationManager.hasResource(repository.transactionResourceKey),
+            ) { "The selected transaction manager did not bind the expected database resource" }
         }
 
         private fun <T> reserveAndExecute(
@@ -116,6 +117,19 @@ class DefaultIdempotencyOperations
             }
         }
 
+        private fun <T> detectMismatch(
+            result: IdempotencyResult<T>,
+            marker: IdempotencyMarker,
+        ): IdempotencyResult<T> {
+            if (result !is Duplicate || marker.requestFingerprint == null) return result
+
+            // A uniqueness violation can poison the transaction. Read only once rollback has completed.
+            val storedFingerprint = repository.findRequestFingerprint(marker.keyHash)
+            val mismatch = RequestFingerprintFormat.isMismatch(marker.requestFingerprint, storedFingerprint)
+
+            return if (mismatch) Mismatch(result.context) else result
+        }
+
         override fun executeWithoutResult(
             request: IdempotencyRequest,
             action: Runnable,
@@ -124,15 +138,4 @@ class DefaultIdempotencyOperations
                 action.run()
                 null
             }
-
-        private fun validateOwnedTransaction(status: TransactionStatus) {
-            check(status.isNewTransaction) { "Once must own a new transaction; joining transactions is unsupported" }
-            check(!status.isRollbackOnly && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
-                "Once requires a writable transaction that can commit"
-            }
-            check(
-                TransactionSynchronizationManager.isActualTransactionActive() &&
-                    TransactionSynchronizationManager.hasResource(repository.transactionResourceKey),
-            ) { "The selected transaction manager did not bind the expected database resource" }
-        }
     }

@@ -50,7 +50,7 @@ class IdempotentMethodResolver(
         beanFactory.getBeanProvider<TransactionAttributeSource>().ifAvailable
             ?: AnnotationTransactionAttributeSource()
     private val retentionPolicyResolver = IdempotentRetentionPolicyResolver(beanFactory)
-    private val fingerprintResolver = IdempotentFingerprintResolver(beanFactory)
+    private val fingerprintParameterResolver = FingerprintParameterResolver(beanFactory)
 
     /**
      * Resolves the concrete implementation method and caches its validated metadata.
@@ -100,7 +100,7 @@ class IdempotentMethodResolver(
         validateProxyInterception(method, targetClass)
         validateAsyncReturnType(method, targetClass)
         validateReturnType(method)
-        val keyParameterIndex = resolveKeyParameter(annotation, declarations)
+        val keyParameterIndex = resolveKeyParameterIndex(annotation, declarations)
 
         IdempotencyRequest.of(annotation.scope, "validation")
 
@@ -123,7 +123,7 @@ class IdempotentMethodResolver(
             scope = annotation.scope,
             keyExpression = annotation.key.takeIf { it.isNotBlank() }?.let(expressionParser::parseExpression),
             keyParameterIndex = keyParameterIndex,
-            fingerprintParameters = fingerprintResolver.resolve(declarations, targetClass),
+            fingerprintParameters = fingerprintParameterResolver.resolve(declarations, targetClass),
             operations = operations,
             retentionPolicy = retentionPolicyResolver.resolve(annotation),
             returnsVoid = returnsVoid(method),
@@ -177,16 +177,16 @@ class IdempotentMethodResolver(
     private fun returnsVoid(method: Method): Boolean =
         method.returnType == Void.TYPE || method.returnType == Unit::class.java
 
-    private fun resolveKeyParameter(
+    private fun resolveKeyParameterIndex(
         annotation: Idempotent,
         declarations: List<Method>,
     ): Int? {
-        val parameters = IdempotentAnnotationResolver.annotatedParameters<IdempotencyKey>(declarations)
+        val keyAnnotations = IdempotentAnnotationResolver.findParameterAnnotations<IdempotencyKey>(declarations)
         val expectedCount = if (annotation.key.isNotBlank()) 0 else 1
-        require(parameters.size == expectedCount) {
+        require(keyAnnotations.size == expectedCount) {
             "@Idempotent requires exactly one key expression or @IdempotencyKey parameter: ${declarations.first()}"
         }
 
-        return parameters.singleOrNull()?.index
+        return keyAnnotations.singleOrNull()?.index
     }
 }

@@ -140,7 +140,7 @@ class AnnotationCompatibilityIntegrationTest {
 
     @Test
     fun `one annotated command has the same fingerprint as a programmatic request`() {
-        beanFactory.registerSingleton("payments", PaymentFingerprint())
+        beanFactory.registerSingleton("payments", PaymentFingerprintProvider())
         beanFactory.registerSingleton("foldCase", IdempotencyFingerprintProvider<String> { it.lowercase() })
         beanFactory.registerSingleton("trim", IdempotencyFingerprintProvider<String> { it.trim() })
         val target = FingerprintHandler()
@@ -156,15 +156,15 @@ class AnnotationCompatibilityIntegrationTest {
 
         handler.named("key", "ABC")
         assertThat(handler.named("key", "abc")).isInstanceOf(IdempotencyResult.Duplicate::class.java)
-        handler.skip("key", "original")
-        handler.skip("key", "changed")
-        assertThat(target.calls()).isEqualTo(3)
+        handler.handleWithoutResult("key", "original")
+        handler.handleWithoutResult("key", "changed")
+        assertThat(target.executions()).isEqualTo(3)
     }
 
     @Test
     fun `combines fingerprint parameters from interface and implementation`() {
-        val payments = PaymentFingerprint()
-        val tenants = TenantFingerprint()
+        val payments = PaymentFingerprintProvider()
+        val tenants = TenantFingerprintProvider()
         beanFactory.registerSingleton("payments", payments)
         beanFactory.registerSingleton("tenants", tenants)
         val handler = proxy(TenantPaymentHandler())
@@ -189,7 +189,8 @@ class AnnotationCompatibilityIntegrationTest {
 
     @Test
     fun `a repeated fingerprint annotation must select the same provider`() {
-        for (handler in listOf(ConflictingProviderHandler::class.java, ConflictingProviderClassHandler::class.java)) {
+        val handlers = listOf(ConflictingProviderBeanHandler::class.java, ConflictingProviderClassHandler::class.java)
+        for (handler in handlers) {
             assertThatThrownBy { resolver.validateClass(handler) }
                 .isInstanceOf(IllegalArgumentException::class.java)
                 .hasMessageContaining("must select the same provider")
@@ -202,7 +203,7 @@ class AnnotationCompatibilityIntegrationTest {
         val traceId: String,
     )
 
-    class PaymentFingerprint : IdempotencyFingerprintProvider<Payment> {
+    class PaymentFingerprintProvider : IdempotencyFingerprintProvider<Payment> {
         override fun version() = 9
 
         override fun fingerprint(subject: Payment) = "${subject.currency.uppercase()}:${subject.amount}"
@@ -216,7 +217,7 @@ class AnnotationCompatibilityIntegrationTest {
         ): IdempotencyResult<String>
     }
 
-    class TenantFingerprint : IdempotencyFingerprintProvider<String> {
+    class TenantFingerprintProvider : IdempotencyFingerprintProvider<String> {
         override fun fingerprint(subject: String) = subject.lowercase()
     }
 
@@ -233,7 +234,7 @@ class AnnotationCompatibilityIntegrationTest {
     open class TenantPaymentHandler : TenantPaymentPort {
         override fun pay(
             key: String,
-            @IdempotencyFingerprint(provider = TenantFingerprint::class) tenant: String,
+            @IdempotencyFingerprint(provider = TenantFingerprintProvider::class) tenant: String,
             payment: Payment,
             traceId: String,
         ): IdempotencyResult<String> = IdempotencyResult.executed("created")
@@ -242,11 +243,11 @@ class AnnotationCompatibilityIntegrationTest {
     open class ConflictingProviderClassHandler : FingerprintPort {
         override fun handle(
             key: String,
-            @IdempotencyFingerprint(provider = PaymentFingerprint::class) payment: Payment,
+            @IdempotencyFingerprint(provider = PaymentFingerprintProvider::class) payment: Payment,
         ): IdempotencyResult<String> = IdempotencyResult.executed("created")
     }
 
-    open class ConflictingProviderHandler : FingerprintPort {
+    open class ConflictingProviderBeanHandler : FingerprintPort {
         override fun handle(
             key: String,
             @IdempotencyFingerprint(providerBean = "payments") payment: Payment,
@@ -274,14 +275,14 @@ class AnnotationCompatibilityIntegrationTest {
         }
 
         @Idempotent(scope = "voidFingerprint")
-        open fun skip(
+        open fun handleWithoutResult(
             @IdempotencyKey key: String,
             @IdempotencyFingerprint(providerBean = "trim") value: String,
         ) {
             executions++
         }
 
-        open fun calls() = executions
+        open fun executions() = executions
     }
 
     private fun <T : Any> proxy(

@@ -72,7 +72,7 @@ internal object IdempotentAnnotationResolver {
      * @param declarations Matching implementation, superclass, and interface methods.
      * @return Distinct annotations with their parameter indexes. Repeated declarations count once.
      */
-    inline fun <reified A : Annotation> annotatedParameters(declarations: List<Method>): Set<IndexedValue<A>> =
+    inline fun <reified A : Annotation> findParameterAnnotations(declarations: List<Method>): Set<IndexedValue<A>> =
         buildSet {
             for (method in declarations) {
                 for ((index, parameter) in method.parameters.withIndex()) {
