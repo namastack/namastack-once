@@ -10,7 +10,7 @@ import org.springframework.util.ClassUtils
 import java.lang.reflect.Method
 
 /**
- * Resolves the fingerprint providers for an idempotent method on its concrete target class.
+ * Resolves the fingerprint parameters and their providers for an idempotent method on its concrete target class.
  *
  * Annotations from matching interface, superclass, and implementation declarations are combined.
  * Repeated annotations on the same parameter must select the same provider.
@@ -20,7 +20,7 @@ import java.lang.reflect.Method
  * @author Roland Beisel
  * @since 0.2.0
  */
-internal class IdempotentFingerprintResolver(
+internal class FingerprintParameterResolver(
     private val beanFactory: ConfigurableListableBeanFactory,
 ) {
     private val providerInterface = IdempotencyFingerprintProvider::class.java
@@ -30,7 +30,7 @@ internal class IdempotentFingerprintResolver(
      *
      * @param declarations Matching declarations with the concrete implementation first.
      * @param targetClass Application class used to resolve generic parameter types.
-     * @return Validated bindings in method signature order, empty when the method has no fingerprint annotation.
+     * @return Validated parameters in method signature order, empty when the method has no fingerprint annotation.
      * @throws IllegalArgumentException if annotations conflict, a provider cannot accept its parameter type,
      * a provider version is less than 1, or more than 16 parameters are annotated.
      * @throws org.springframework.beans.BeansException if Spring cannot resolve a provider bean.
@@ -42,43 +42,46 @@ internal class IdempotentFingerprintResolver(
         val method = declarations.first()
         val annotations =
             IdempotentAnnotationResolver
-                .annotatedParameters<IdempotencyFingerprint>(declarations)
+                .findParameterAnnotations<IdempotencyFingerprint>(declarations)
                 .sortedBy { it.index }
         require(annotations.distinctBy { it.index }.size == annotations.size) {
             "Repeated @IdempotencyFingerprint annotations on a parameter must select the same provider: $method"
         }
 
-        val parameters = annotations.map { (index, annotation) -> bind(method, index, annotation, targetClass) }
+        val parameters =
+            annotations.map { (index, annotation) ->
+                createFingerprintParameter(method, index, annotation, targetClass)
+            }
         validateParts(parameters)
 
         return parameters
     }
 
-    private fun bind(
+    private fun createFingerprintParameter(
         method: Method,
         index: Int,
         annotation: IdempotencyFingerprint,
         targetClass: Class<*>,
     ): FingerprintParameter {
-        val subjectType = resolveSubjectType(method, index, targetClass)
-        val provider = resolveProvider(annotation, subjectType)
-        val inputType = providerInputType(provider, annotation.providerBean)
-        require(inputType.resolve() == null || inputType.isAssignableFrom(subjectType)) {
-            "Fingerprint provider for $inputType cannot accept parameter of type $subjectType"
+        val parameterType = resolveParameterType(method, index, targetClass)
+        val provider = resolveProvider(annotation, parameterType)
+        val providerSubjectType = resolveProviderSubjectType(provider, annotation.providerBean)
+        require(providerSubjectType.resolve() == null || providerSubjectType.isAssignableFrom(parameterType)) {
+            "Fingerprint provider for $providerSubjectType cannot accept parameter of type $parameterType"
         }
 
         @Suppress("UNCHECKED_CAST")
         return FingerprintParameter(index, provider as IdempotencyFingerprintProvider<Any?>)
     }
 
-    private fun resolveSubjectType(
+    private fun resolveParameterType(
         method: Method,
         index: Int,
         targetClass: Class<*>,
     ): ResolvableType {
-        val parameterType = method.parameterTypes[index]
-        if (parameterType.isPrimitive) {
-            return ResolvableType.forClass(ClassUtils.resolvePrimitiveIfNecessary(parameterType))
+        val rawType = method.parameterTypes[index]
+        if (rawType.isPrimitive) {
+            return ResolvableType.forClass(ClassUtils.resolvePrimitiveIfNecessary(rawType))
         }
 
         return ResolvableType.forMethodParameter(method, index, targetClass)
@@ -86,7 +89,7 @@ internal class IdempotentFingerprintResolver(
 
     private fun resolveProvider(
         annotation: IdempotencyFingerprint,
-        subjectType: ResolvableType,
+        parameterType: ResolvableType,
     ): IdempotencyFingerprintProvider<*> {
         val beanName = annotation.providerBean
         val providerClass = annotation.provider.java
@@ -96,25 +99,25 @@ internal class IdempotentFingerprintResolver(
         if (beanName.isNotEmpty()) return beanFactory.getBean(beanName, providerInterface)
         if (selectsByClass) return beanFactory.getBeanProvider(providerClass).getObject()
 
-        val requiredType = ResolvableType.forClassWithGenerics(providerInterface, subjectType)
+        val requiredType = ResolvableType.forClassWithGenerics(providerInterface, parameterType)
 
         return beanFactory.getBeanProvider<IdempotencyFingerprintProvider<*>>(requiredType).getObject()
     }
 
-    private fun providerInputType(
+    private fun resolveProviderSubjectType(
         provider: IdempotencyFingerprintProvider<*>,
         beanName: String,
     ): ResolvableType {
-        val implementation = ResolvableType.forClass(providerInterface, AopProxyUtils.ultimateTargetClass(provider))
-        if (beanName.isEmpty() || !implementation.hasUnresolvableGenerics()) return implementation.getGeneric()
+        val implementationType = ResolvableType.forClass(providerInterface, AopProxyUtils.ultimateTargetClass(provider))
+        if (beanName.isEmpty() || !implementationType.hasUnresolvableGenerics()) return implementationType.getGeneric()
 
-        // A lambda can erase the input type that its @Bean factory method declares.
+        // A lambda can erase the subject type that its @Bean factory method declares.
         return try {
             val declaredType = beanFactory.getMergedBeanDefinition(beanName).resolvableType
             declaredType.`as`(providerInterface).getGeneric()
         } catch (_: NoSuchBeanDefinitionException) {
             // Manually registered singletons can lack bean definition metadata.
-            implementation.getGeneric()
+            implementationType.getGeneric()
         }
     }
 

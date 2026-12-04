@@ -15,11 +15,11 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Primary
 
-class IdempotentFingerprintResolverTest {
+class FingerprintParameterResolverTest {
     @Test
     fun `a named lambda provider must accept the declared parameter type`() {
         AnnotationConfigApplicationContext(Providers::class.java).use { context ->
-            val resolver = IdempotentFingerprintResolver(context.beanFactory)
+            val resolver = FingerprintParameterResolver(context.beanFactory)
             val method = Handler::class.java.getDeclaredMethod("named", Int::class.java)
 
             assertThatIllegalArgumentException()
@@ -31,7 +31,7 @@ class IdempotentFingerprintResolverTest {
     @Test
     fun `Spring selects the primary provider for a boxed primitive parameter`() {
         AnnotationConfigApplicationContext(Providers::class.java).use { context ->
-            val resolver = IdempotentFingerprintResolver(context.beanFactory)
+            val resolver = FingerprintParameterResolver(context.beanFactory)
             val method = Handler::class.java.getDeclaredMethod("inferred", String::class.java, Int::class.java)
 
             val parameters = resolver.resolve(listOf(method), Handler::class.java)
@@ -55,7 +55,7 @@ class IdempotentFingerprintResolverTest {
         val proxy = proxyFactory.proxy
         val beanFactory = DefaultListableBeanFactory()
         beanFactory.registerSingleton("configured", proxy)
-        val resolver = IdempotentFingerprintResolver(beanFactory)
+        val resolver = FingerprintParameterResolver(beanFactory)
         val method = Handler::class.java.getDeclaredMethod("namedProxy", String::class.java)
         val parameters = resolver.resolve(listOf(method), Handler::class.java)
 
@@ -117,7 +117,7 @@ class IdempotentFingerprintResolverTest {
         AnnotationConfigApplicationContext(Providers::class.java).use { context ->
             val method = Handler::class.java.declaredMethods.single { it.name == methodName }
 
-            IdempotentFingerprintResolver(context.beanFactory).resolve(listOf(method), Handler::class.java)
+            FingerprintParameterResolver(context.beanFactory).resolve(listOf(method), Handler::class.java)
         }
 
     private fun fingerprint(
@@ -130,28 +130,28 @@ class IdempotentFingerprintResolverTest {
         return builder.build()
     }
 
-    class TenantFingerprint : IdempotencyFingerprintProvider<String> {
+    class TenantFingerprintProvider : IdempotencyFingerprintProvider<String> {
         override fun fingerprint(subject: String) = subject.lowercase()
 
         override fun version() = 3
     }
 
-    class InvalidVersionFingerprint : IdempotencyFingerprintProvider<String> {
+    class InvalidVersionFingerprintProvider : IdempotencyFingerprintProvider<String> {
         override fun fingerprint(subject: String) = error("must not be called during validation")
 
         override fun version() = 0
     }
 
-    class UnregisteredFingerprint : IdempotencyFingerprintProvider<String> {
+    class UnregisteredFingerprintProvider : IdempotencyFingerprintProvider<String> {
         override fun fingerprint(subject: String) = subject
     }
 
     class Providers {
         @Bean
-        fun tenant() = TenantFingerprint()
+        fun tenant() = TenantFingerprintProvider()
 
         @Bean
-        fun invalidVersion() = InvalidVersionFingerprint()
+        fun invalidVersion() = InvalidVersionFingerprintProvider()
 
         @Bean
         fun text() = IdempotencyFingerprintProvider<String> { it.trim() }
@@ -169,25 +169,25 @@ class IdempotentFingerprintResolverTest {
             @IdempotencyFingerprint(providerBean = "text") first: String,
             unmarked: String,
             @IdempotencyFingerprint amount: Int,
-            @IdempotencyFingerprint(provider = TenantFingerprint::class) tenant: String,
+            @IdempotencyFingerprint(provider = TenantFingerprintProvider::class) tenant: String,
         ) = "$first-$unmarked-$amount-$tenant"
 
         fun unmarked(value: String) = value
 
         fun unregistered(
-            @IdempotencyFingerprint(provider = UnregisteredFingerprint::class) value: String,
+            @IdempotencyFingerprint(provider = UnregisteredFingerprintProvider::class) value: String,
         ) = value
 
         fun incompatible(
-            @IdempotencyFingerprint(provider = TenantFingerprint::class) amount: Int,
+            @IdempotencyFingerprint(provider = TenantFingerprintProvider::class) amount: Int,
         ) = amount
 
         fun ambiguous(
-            @IdempotencyFingerprint(provider = TenantFingerprint::class, providerBean = "tenant") value: String,
+            @IdempotencyFingerprint(provider = TenantFingerprintProvider::class, providerBean = "tenant") value: String,
         ) = value
 
         fun invalidVersion(
-            @IdempotencyFingerprint(provider = InvalidVersionFingerprint::class) value: String,
+            @IdempotencyFingerprint(provider = InvalidVersionFingerprintProvider::class) value: String,
         ) = value
 
         @Suppress("UNUSED_PARAMETER")

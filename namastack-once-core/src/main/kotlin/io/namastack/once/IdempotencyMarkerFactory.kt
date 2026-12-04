@@ -22,7 +22,7 @@ internal class IdempotencyMarkerFactory(
     private val keyHasher = IdempotencyKeyHasher()
 
     /**
-     * Hashes the identity and the optional fingerprint, and calculates the retention window.
+     * Hashes the identity, encodes the optional fingerprint, and calculates the retention window.
      *
      * @param request Invocation identity, retention policy, and optional request fingerprint.
      * @return Marker ready for reservation, with timestamps at microsecond precision.
@@ -32,7 +32,7 @@ internal class IdempotencyMarkerFactory(
     fun create(request: IdempotencyRequest): IdempotencyMarker {
         val normalizedKey = keyNormalizer.normalize(request.key)
         val keyHash = keyHasher.hash(request.scope, normalizedKey)
-        val requestFingerprint = request.fingerprint?.let(RequestFingerprintHasher::hash)
+        val requestFingerprint = request.fingerprint?.let(RequestFingerprintFormat::encode)
         val createdAt = clock.instant().toMarkerPrecision()
 
         return IdempotencyMarker(
