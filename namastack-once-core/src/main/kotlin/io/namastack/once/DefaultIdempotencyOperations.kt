@@ -32,134 +32,136 @@ import java.util.function.Supplier
  * @author Roland Beisel
  * @since 0.1.0
  */
-class DefaultIdempotencyOperations(
-    transactionManager: PlatformTransactionManager,
-    internal val repository: IdempotencyMarkerRepository,
-    private val keyNormalizer: IdempotencyKeyNormalizer,
-    private val clock: Clock,
-    private val instrumentation: OnceInstrumentation = OnceInstrumentation.NOOP,
-) : IdempotencyOperations {
-    private val transactionTemplate = TransactionTemplate(transactionManager)
-    private val keyHasher = IdempotencyKeyHasher()
+class DefaultIdempotencyOperations
+    @JvmOverloads
+    constructor(
+        transactionManager: PlatformTransactionManager,
+        internal val repository: IdempotencyMarkerRepository,
+        private val keyNormalizer: IdempotencyKeyNormalizer,
+        private val clock: Clock,
+        private val instrumentation: OnceInstrumentation = OnceInstrumentation.NOOP,
+    ) : IdempotencyOperations {
+        private val transactionTemplate = TransactionTemplate(transactionManager)
+        private val keyHasher = IdempotencyKeyHasher()
 
-    /**
-     * Executes an action after reserving its identity, or skips an already handled identity.
-     *
-     * Owns a new transaction and returns only after it completes. Existing transactions, including
-     * nested Once calls and transaction completion callbacks, are rejected before reservation.
-     *
-     * @param T Type of the newly computed business value.
-     * @param request Invocation identity, retention policy, and optional request fingerprint.
-     * @param action Synchronous application work returning a business value, which may be null.
-     * @return The business value wrapped in [Executed], or a skipped [Duplicate] or [Mismatch] outcome.
-     * @throws IllegalArgumentException if key conversion or retention is invalid, or the encoded fingerprint exceeds 512 characters.
-     * @throws IllegalStateException if a transaction is already active or ownership checks fail.
-     */
-    override fun <T> execute(
-        request: IdempotencyRequest,
-        action: Supplier<T>,
-    ): IdempotencyResult<T> =
-        instrumentation.execute(request.scope) {
-            check(!TransactionSynchronizationManager.isActualTransactionActive()) {
-                "Once must own its transaction; invoke it outside a transaction or use NOT_SUPPORTED"
-            }
-
-            val normalizedKey = keyNormalizer.normalize(request.key)
-            val keyHash = keyHasher.hash(request.scope, normalizedKey)
-
-            executeInTransaction(request, keyHash, action)
-        }
-
-    private fun <T> executeInTransaction(
-        request: IdempotencyRequest,
-        keyHash: String,
-        action: Supplier<T>,
-    ): IdempotencyResult<T> {
-        val fingerprint = request.fingerprint
-        val encoded = fingerprint?.let(RequestFingerprintCodec::encode)
-        val result =
-            try {
-                transactionTemplate.execute { status ->
-                    validateOwnedTransaction(status)
-                    reserveAndExecute(request, keyHash, encoded, status, action)
+        /**
+         * Executes an action after reserving its identity, or skips an already handled identity.
+         *
+         * Owns a new transaction and returns only after it completes. Existing transactions, including
+         * nested Once calls and transaction completion callbacks, are rejected before reservation.
+         *
+         * @param T Type of the newly computed business value.
+         * @param request Invocation identity, retention policy, and optional request fingerprint.
+         * @param action Synchronous application work returning a business value, which may be null.
+         * @return The business value wrapped in [Executed], or a skipped [Duplicate] or [Mismatch] outcome.
+         * @throws IllegalArgumentException if key conversion or retention is invalid, or the encoded fingerprint exceeds 512 characters.
+         * @throws IllegalStateException if a transaction is already active or ownership checks fail.
+         */
+        override fun <T> execute(
+            request: IdempotencyRequest,
+            action: Supplier<T>,
+        ): IdempotencyResult<T> =
+            instrumentation.execute(request.scope) {
+                check(!TransactionSynchronizationManager.isActualTransactionActive()) {
+                    "Once must own its transaction; invoke it outside a transaction or use NOT_SUPPORTED"
                 }
-            } catch (failure: IdempotencyActionFailure) {
-                throw failure.original
+
+                val normalizedKey = keyNormalizer.normalize(request.key)
+                val keyHash = keyHasher.hash(request.scope, normalizedKey)
+
+                executeInTransaction(request, keyHash, action)
             }
 
-        // A uniqueness violation can poison the transaction. Read only once rollback has completed.
-        if (result is Duplicate && fingerprint != null) {
-            val stored = repository.findRequestFingerprint(keyHash)
-            if (RequestFingerprintCodec.isMismatch(fingerprint, stored)) return Mismatch(result.context)
+        private fun <T> executeInTransaction(
+            request: IdempotencyRequest,
+            keyHash: String,
+            action: Supplier<T>,
+        ): IdempotencyResult<T> {
+            val fingerprint = request.fingerprint
+            val encoded = fingerprint?.let(RequestFingerprintCodec::encode)
+            val result =
+                try {
+                    transactionTemplate.execute { status ->
+                        validateOwnedTransaction(status)
+                        reserveAndExecute(request, keyHash, encoded, status, action)
+                    }
+                } catch (failure: IdempotencyActionFailure) {
+                    throw failure.original
+                }
+
+            // A uniqueness violation can poison the transaction. Read only once rollback has completed.
+            if (result is Duplicate && fingerprint != null) {
+                val stored = repository.findRequestFingerprint(keyHash)
+                if (RequestFingerprintCodec.isMismatch(fingerprint, stored)) return Mismatch(result.context)
+            }
+            return result
         }
-        return result
-    }
 
-    private fun <T> reserveAndExecute(
-        request: IdempotencyRequest,
-        keyHash: String,
-        fingerprint: String?,
-        status: TransactionStatus,
-        action: Supplier<T>,
-    ): IdempotencyResult<T> {
-        try {
-            val marker = createMarker(request, keyHash, fingerprint)
-            if (!repository.reserve(marker)) {
-                status.setRollbackOnly()
-                val context = IdempotencyDuplicateContext(request.scope, request.key, keyHash)
+        private fun <T> reserveAndExecute(
+            request: IdempotencyRequest,
+            keyHash: String,
+            fingerprint: String?,
+            status: TransactionStatus,
+            action: Supplier<T>,
+        ): IdempotencyResult<T> {
+            try {
+                val marker = createMarker(request, keyHash, fingerprint)
+                if (!repository.reserve(marker)) {
+                    status.setRollbackOnly()
+                    val context = IdempotencyDuplicateContext(request.scope, request.key, keyHash)
 
-                return Duplicate(context)
+                    return Duplicate(context)
+                }
+
+                return Executed(action.get())
+            } catch (failure: Throwable) {
+                if (failure is RuntimeException || failure is Error) throw failure
+                throw IdempotencyActionFailure(failure)
+            }
+        }
+
+        override fun executeWithoutResult(
+            request: IdempotencyRequest,
+            action: Runnable,
+        ): IdempotencyResult<Void?> =
+            execute(request) {
+                action.run()
+                null
             }
 
-            return Executed(action.get())
-        } catch (failure: Throwable) {
-            if (failure is RuntimeException || failure is Error) throw failure
-            throw IdempotencyActionFailure(failure)
+        private fun createMarker(
+            request: IdempotencyRequest,
+            keyHash: String,
+            fingerprint: String?,
+        ): IdempotencyMarker {
+            val createdAt = clock.instant().toMarkerPrecision()
+            val expiresAt =
+                request.retentionPolicy
+                    .calculateExpiry(IdempotencyRetentionContext(request.scope), createdAt)
+                    .orElse(null)
+                    ?.toMarkerPrecision()
+
+            require(expiresAt == null || expiresAt.isAfter(createdAt)) {
+                "Marker expiry must be after reservation time at microsecond precision"
+            }
+
+            return IdempotencyMarker(
+                keyHash = keyHash,
+                scope = request.scope,
+                createdAt = createdAt,
+                expiresAt = expiresAt,
+                requestFingerprint = fingerprint,
+            )
+        }
+
+        private fun validateOwnedTransaction(status: TransactionStatus) {
+            check(status.isNewTransaction) { "Once must own a new transaction; joining transactions is unsupported" }
+            check(!status.isRollbackOnly && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+                "Once requires a writable transaction that can commit"
+            }
+            check(
+                TransactionSynchronizationManager.isActualTransactionActive() &&
+                    TransactionSynchronizationManager.hasResource(repository.transactionResourceKey),
+            ) { "The selected transaction manager did not bind the expected database resource" }
         }
     }
-
-    override fun executeWithoutResult(
-        request: IdempotencyRequest,
-        action: Runnable,
-    ): IdempotencyResult<Void?> =
-        execute(request) {
-            action.run()
-            null
-        }
-
-    private fun createMarker(
-        request: IdempotencyRequest,
-        keyHash: String,
-        fingerprint: String?,
-    ): IdempotencyMarker {
-        val createdAt = clock.instant().toMarkerPrecision()
-        val expiresAt =
-            request.retentionPolicy
-                .calculateExpiry(IdempotencyRetentionContext(request.scope), createdAt)
-                .orElse(null)
-                ?.toMarkerPrecision()
-
-        require(expiresAt == null || expiresAt.isAfter(createdAt)) {
-            "Marker expiry must be after reservation time at microsecond precision"
-        }
-
-        return IdempotencyMarker(
-            keyHash = keyHash,
-            scope = request.scope,
-            createdAt = createdAt,
-            expiresAt = expiresAt,
-            requestFingerprint = fingerprint,
-        )
-    }
-
-    private fun validateOwnedTransaction(status: TransactionStatus) {
-        check(status.isNewTransaction) { "Once must own a new transaction; joining transactions is unsupported" }
-        check(!status.isRollbackOnly && !TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
-            "Once requires a writable transaction that can commit"
-        }
-        check(
-            TransactionSynchronizationManager.isActualTransactionActive() &&
-                TransactionSynchronizationManager.hasResource(repository.transactionResourceKey),
-        ) { "The selected transaction manager did not bind the expected database resource" }
-    }
-}
