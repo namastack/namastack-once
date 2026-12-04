@@ -4,7 +4,6 @@ import io.namastack.once.IdempotencyResult.Duplicate
 import io.namastack.once.IdempotencyResult.Executed
 import io.namastack.once.IdempotencyResult.Mismatch
 import io.namastack.once.instrumentation.OnceInstrumentation
-import io.namastack.once.retention.IdempotencyRetentionContext
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionStatus
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -37,12 +36,12 @@ class DefaultIdempotencyOperations
     constructor(
         transactionManager: PlatformTransactionManager,
         internal val repository: IdempotencyMarkerRepository,
-        private val keyNormalizer: IdempotencyKeyNormalizer,
-        private val clock: Clock,
+        keyNormalizer: IdempotencyKeyNormalizer,
+        clock: Clock,
         private val instrumentation: OnceInstrumentation = OnceInstrumentation.NOOP,
     ) : IdempotencyOperations {
         private val transactionTemplate = TransactionTemplate(transactionManager)
-        private val keyHasher = IdempotencyKeyHasher()
+        private val markerFactory = IdempotencyMarkerFactory(keyNormalizer, clock)
 
         /**
          * Executes an action after reserving its identity, or skips an already handled identity.
@@ -66,49 +65,46 @@ class DefaultIdempotencyOperations
                     "Once must own its transaction; invoke it outside a transaction or use NOT_SUPPORTED"
                 }
 
-                val normalizedKey = keyNormalizer.normalize(request.key)
-                val keyHash = keyHasher.hash(request.scope, normalizedKey)
+                val marker = markerFactory.create(request)
 
-                executeInTransaction(request, keyHash, action)
+                executeInTransaction(request, marker, action)
             }
 
         private fun <T> executeInTransaction(
             request: IdempotencyRequest,
-            keyHash: String,
+            marker: IdempotencyMarker,
             action: Supplier<T>,
         ): IdempotencyResult<T> {
-            val fingerprint = request.fingerprint
-            val encoded = fingerprint?.let(RequestFingerprintCodec::encode)
             val result =
                 try {
                     transactionTemplate.execute { status ->
                         validateOwnedTransaction(status)
-                        reserveAndExecute(request, keyHash, encoded, status, action)
+                        reserveAndExecute(request, marker, status, action)
                     }
                 } catch (failure: IdempotencyActionFailure) {
                     throw failure.original
                 }
 
             // A uniqueness violation can poison the transaction. Read only once rollback has completed.
-            if (result is Duplicate && fingerprint != null) {
-                val stored = repository.findRequestFingerprint(keyHash)
-                if (RequestFingerprintCodec.isMismatch(fingerprint, stored)) return Mismatch(result.context)
+            if (result is Duplicate && marker.requestFingerprint != null) {
+                val stored = repository.findRequestFingerprint(marker.keyHash)
+                if (RequestFingerprintCodec.isMismatch(marker.requestFingerprint, stored)) {
+                    return Mismatch(result.context)
+                }
             }
             return result
         }
 
         private fun <T> reserveAndExecute(
             request: IdempotencyRequest,
-            keyHash: String,
-            fingerprint: String?,
+            marker: IdempotencyMarker,
             status: TransactionStatus,
             action: Supplier<T>,
         ): IdempotencyResult<T> {
             try {
-                val marker = createMarker(request, keyHash, fingerprint)
                 if (!repository.reserve(marker)) {
                     status.setRollbackOnly()
-                    val context = IdempotencyDuplicateContext(request.scope, request.key, keyHash)
+                    val context = IdempotencyDuplicateContext(request.scope, request.key, marker.keyHash)
 
                     return Duplicate(context)
                 }
@@ -128,31 +124,6 @@ class DefaultIdempotencyOperations
                 action.run()
                 null
             }
-
-        private fun createMarker(
-            request: IdempotencyRequest,
-            keyHash: String,
-            fingerprint: String?,
-        ): IdempotencyMarker {
-            val createdAt = clock.instant().toMarkerPrecision()
-            val expiresAt =
-                request.retentionPolicy
-                    .calculateExpiry(IdempotencyRetentionContext(request.scope), createdAt)
-                    .orElse(null)
-                    ?.toMarkerPrecision()
-
-            require(expiresAt == null || expiresAt.isAfter(createdAt)) {
-                "Marker expiry must be after reservation time at microsecond precision"
-            }
-
-            return IdempotencyMarker(
-                keyHash = keyHash,
-                scope = request.scope,
-                createdAt = createdAt,
-                expiresAt = expiresAt,
-                requestFingerprint = fingerprint,
-            )
-        }
 
         private fun validateOwnedTransaction(status: TransactionStatus) {
             check(status.isNewTransaction) { "Once must own a new transaction; joining transactions is unsupported" }
