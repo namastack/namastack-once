@@ -26,10 +26,18 @@ internal object RequestFingerprintCodec {
      * @throws java.nio.charset.CharacterCodingException if the value cannot be encoded as UTF-8.
      */
     fun encode(fingerprint: RequestFingerprint): String {
+        // The encoded value is at least as long as the original UTF-16 string.
+        requireFits(fingerprint.value.length)
+
         val bytes = fingerprint.value.encodeToByteArray(throwOnInvalidSequence = true)
         val encoded = "$PREFIX${fingerprint.version}:${encoder.encodeToString(bytes)}"
-        require(encoded.length <= MAX_LENGTH) { "Encoded request fingerprint must not exceed $MAX_LENGTH characters" }
+        requireFits(encoded.length)
+
         return encoded
+    }
+
+    private fun requireFits(length: Int) {
+        require(length <= MAX_LENGTH) { "Encoded request fingerprint must not exceed $MAX_LENGTH characters" }
     }
 
     /**
