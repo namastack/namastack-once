@@ -39,7 +39,7 @@ interface IdempotencyMarkerRepository {
      * Cleanup may delete the marker between rollback and this lookup.
      *
      * @param keyHash Stored identity digest of the conflicting reservation.
-     * @return The encoded fingerprint, or null if the marker or its fingerprint is absent.
+     * @return The stored fingerprint, or null if the marker or its fingerprint is absent.
      * @since 0.2.0
      */
     fun findRequestFingerprint(keyHash: String): String?

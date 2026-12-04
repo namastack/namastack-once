@@ -77,7 +77,7 @@ sealed interface IdempotencyResult<T> {
     ) : IdempotencyResult<T>
 
     /**
-     * A skipped invocation whose fingerprint differs from the stored value for the same provider version.
+     * A skipped invocation whose fingerprint differs from the stored value for the same part versions.
      *
      * @param T Business value type shared with the corresponding executed result.
      * @property context Scope, key, and key hash of the current invocation.

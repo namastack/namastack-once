@@ -53,7 +53,7 @@ class DefaultIdempotencyOperations
          * @param request Invocation identity, retention policy, and optional request fingerprint.
          * @param action Synchronous application work returning a business value, which may be null.
          * @return The business value wrapped in [Executed], or a skipped [Duplicate] or [Mismatch] outcome.
-         * @throws IllegalArgumentException if key conversion or retention is invalid, or the encoded fingerprint exceeds 512 characters.
+         * @throws IllegalArgumentException if key conversion or retention is invalid.
          * @throws IllegalStateException if a transaction is already active or ownership checks fail.
          */
         override fun <T> execute(
@@ -88,7 +88,7 @@ class DefaultIdempotencyOperations
             // A uniqueness violation can poison the transaction. Read only once rollback has completed.
             if (result is Duplicate && marker.requestFingerprint != null) {
                 val stored = repository.findRequestFingerprint(marker.keyHash)
-                if (RequestFingerprintCodec.isMismatch(marker.requestFingerprint, stored)) {
+                if (RequestFingerprintHasher.isMismatch(marker.requestFingerprint, stored)) {
                     return Mismatch(result.context)
                 }
             }

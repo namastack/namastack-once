@@ -20,13 +20,11 @@ internal class FingerprintParameter(
      * Applies the provider to the argument supplied by this invocation.
      *
      * @param arguments Arguments in method declaration order.
-     * @return The computed value and the version of the provider that produced it.
+     * @return Fingerprint with one part holding the computed value and the provider's version.
      */
-    fun computeFingerprint(arguments: Array<Any?>): RequestFingerprint {
-        val subject = arguments[parameterIndex]
-        return RequestFingerprint(
-            value = provider.fingerprint(subject),
-            version = provider.version(),
-        )
-    }
+    fun computeFingerprint(arguments: Array<Any?>): RequestFingerprint =
+        RequestFingerprint
+            .builder()
+            .add(arguments[parameterIndex], provider)
+            .build()
 }

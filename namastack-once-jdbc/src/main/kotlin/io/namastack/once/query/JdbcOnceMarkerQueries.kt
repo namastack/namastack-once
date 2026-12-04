@@ -19,7 +19,7 @@ interface JdbcOnceMarkerQueries {
     val insertMarker: String
 
     /**
-     * SELECT returning the nullable encoded fingerprint from the committed marker.
+     * SELECT returning the nullable stored fingerprint from the committed marker.
      *
      * The statement binds `:keyHash` and returns at most one row.
      *

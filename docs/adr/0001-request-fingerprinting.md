@@ -46,8 +46,8 @@ differs.
 An application-provided `IdempotencyFingerprintProvider<T>` computes the
 fingerprint string for a subject. For example, an order provider can normalize
 decimal amounts and hash the product, quantity and amount using an algorithm
-chosen by the application. Once stores and compares the provider output and
-its version. This makes equality explicit for each operation and requires the
+chosen by the application. Once stores and compares a hash of the provider
+output and its version. This makes equality explicit for each operation and requires the
 application to keep the computation stable across deployments or bump the
 provider version when it changes.
 
@@ -58,12 +58,13 @@ Adopt option 3, application-computed fingerprints.
 - An annotated method may mark one parameter with `@IdempotencyFingerprint`.
   Once resolves a Spring provider bean by parameter type or the explicit
   `providerBean` name. Multiple marked parameters fail method validation at startup.
-- Each operation has one optional fingerprint value and one provider version
-  (default `1`). A provider can select and normalize any fields of its subject.
-  Programmatic callers can combine any inputs and pass the resulting value
-  and version through `IdempotencyRequest.withFingerprint(value, version)`.
-- Store the versioned provider output in a nullable `request_fingerprint`
-  column or in the MongoDB marker. Once compares the opaque value directly.
+- Each operation has one optional fingerprint with ordered parts. Every
+  part has a value and its own version (default `1`). A provider can select and
+  normalize any fields of its subject. An annotated method supplies one part.
+  Programmatic callers pass a single part to `IdempotencyRequest.withFingerprint`
+  or combine several with `RequestFingerprint.builder()`.
+- Store the part versions and one SHA-256 hash over all values in a nullable
+  `request_fingerprint` column or in the MongoDB marker.
 - On a reservation conflict, read the marker after rollback if the invocation
   uses fingerprinting. Comparable fingerprints that differ produce `Mismatch`.
   Equal fingerprints, missing fingerprints or markers, and incompatible
@@ -80,19 +81,29 @@ how to hash them while keeping its DTOs independent of Once.
 ## Consequences
 
 Changing which fields contribute or how the provider computes the fingerprint
-requires a version bump. During a version transition, requests across versions
-are deduplicated without a content comparison. Since Once persists the returned
-string, the provider must keep raw request data out of its output. Declarations
-that use neither fingerprinting nor result storage keep the single-insert path.
+requires a version bump, as does reordering parts or replacing one part with
+another. During a version transition, requests across versions are deduplicated
+without a content comparison. A single hash covers all parts, so a version
+change in one part suspends the comparison of the others as well.
+
+Once persists only a hash of the values. The hash is unsalted, so short or
+predictable values can still be guessed from it. Declarations that use neither
+fingerprinting nor result storage keep the single-insert path.
 
 ## Persisted format
 
-Once writes `v1/<version>:<value>`, where the version is a signed decimal JVM
-`Int` and the value is the unpadded Base64url encoding of the fingerprint's
-UTF-8 bytes. For example, `"a"` at version 1 produces `v1/1:YQ`. An empty
-string is a supplied fingerprint. An operation without a fingerprint leaves
+Once writes `<version>,<version>,...:<hash>`. The versions are positive decimal
+JVM `Int` values in part order, and every version is listed. The hash is the
+lowercase hexadecimal SHA-256 digest over all values in the same order. Each
+value contributes its four-byte big-endian UTF-8 length followed by its UTF-8
+bytes, as in the identity hash. For example, `"a"` at version 1 produces:
+
+```
+1:72ff6b02949dad95006c343e3db3150090d3afb49f6bbdb92fdc17607997a85c
+```
+
+An empty string is a supplied value. An operation without a fingerprint leaves
 the SQL column null or the MongoDB field `requestFingerprint` absent.
 
-The complete encoding is limited to 512 ASCII characters across all backends.
-Once rejects longer values before reserving a marker. Readers compare canonical
-encodings with the same provider version.
+Values can have any length. The stored form fits a `VARCHAR(255)` column.
+Readers compare hashes only when the version lists are equal.

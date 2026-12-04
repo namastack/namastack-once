@@ -22,18 +22,17 @@ internal class IdempotencyMarkerFactory(
     private val keyHasher = IdempotencyKeyHasher()
 
     /**
-     * Hashes the identity, encodes the optional fingerprint, and calculates the retention window.
+     * Hashes the identity and the optional fingerprint, and calculates the retention window.
      *
      * @param request Invocation identity, retention policy, and optional request fingerprint.
      * @return Marker ready for reservation, with timestamps at microsecond precision.
-     * @throws IllegalArgumentException if the key or retention is invalid, or the encoded fingerprint is too long.
+     * @throws IllegalArgumentException if the key or retention is invalid.
      * @throws org.springframework.core.convert.ConversionException if a registered key converter fails.
-     * @throws java.nio.charset.CharacterCodingException if the fingerprint cannot be encoded as UTF-8.
      */
     fun create(request: IdempotencyRequest): IdempotencyMarker {
         val normalizedKey = keyNormalizer.normalize(request.key)
         val keyHash = keyHasher.hash(request.scope, normalizedKey)
-        val requestFingerprint = request.fingerprint?.let(RequestFingerprintCodec::encode)
+        val requestFingerprint = request.fingerprint?.let(RequestFingerprintHasher::hash)
         val createdAt = clock.instant().toMarkerPrecision()
 
         return IdempotencyMarker(

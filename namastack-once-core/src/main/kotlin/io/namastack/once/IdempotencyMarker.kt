@@ -7,7 +7,7 @@ import java.time.Instant
  *
  * @property keyHash Length-framed scope/key SHA-256 digest; the raw key is never persisted.
  * @property scope Stable application scope, retained for operational inspection.
- * @property requestFingerprint Encoded value and provider version, or null for a key-only reservation.
+ * @property requestFingerprint Part versions and hash of the fingerprint, or null for a key-only reservation.
  * @property createdAt UTC reservation instant with microsecond precision.
  * @property expiresAt Optional earliest cleanup time; the marker protects its key until it is deleted.
  *

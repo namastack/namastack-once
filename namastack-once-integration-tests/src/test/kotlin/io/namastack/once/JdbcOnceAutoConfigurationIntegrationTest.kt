@@ -86,7 +86,7 @@ class JdbcOnceAutoConfigurationIntegrationTest {
                 val jdbc = context.getBean<JdbcTemplate>()
                 jdbc.execute(
                     "CREATE TABLE \"custom marker\" (idempotency_hash CHAR(64) PRIMARY KEY, " +
-                        "scope VARCHAR(200), request_fingerprint VARCHAR(512), created_at TIMESTAMP(6), expires_at TIMESTAMP(6))",
+                        "scope VARCHAR(200), request_fingerprint VARCHAR(255), created_at TIMESTAMP(6), expires_at TIMESTAMP(6))",
                 )
                 val once = context.getBean<IdempotencyOperations>()
                 val request = IdempotencyRequest.of("custom-table", "key")
