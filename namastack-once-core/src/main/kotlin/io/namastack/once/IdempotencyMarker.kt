@@ -7,9 +7,9 @@ import java.time.Instant
  *
  * @property keyHash Length-framed scope/key SHA-256 digest; the raw key is never persisted.
  * @property scope Stable application scope, retained for operational inspection.
+ * @property requestFingerprint Encoded value and provider version, or null for a key-only reservation.
  * @property createdAt UTC reservation instant with microsecond precision.
  * @property expiresAt Optional earliest cleanup time; the marker protects its key until it is deleted.
- * @property requestFingerprint Encoded value and provider version, or null for a key-only reservation.
  *
  * @author Roland Beisel
  * @since 0.1.0
@@ -17,7 +17,7 @@ import java.time.Instant
 data class IdempotencyMarker(
     val keyHash: String,
     val scope: String,
+    val requestFingerprint: String?,
     val createdAt: Instant,
     val expiresAt: Instant?,
-    val requestFingerprint: String? = null,
 )

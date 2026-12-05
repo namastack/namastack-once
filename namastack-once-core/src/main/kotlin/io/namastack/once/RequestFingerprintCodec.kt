@@ -15,7 +15,6 @@ internal object RequestFingerprintCodec {
     private const val PREFIX = "v1/"
     private const val MAX_LENGTH = 512
     private val encoder = Base64.getUrlEncoder().withoutPadding()
-    private val decoder = Base64.getUrlDecoder()
 
     /**
      * Encodes the fingerprint before Once opens the reservation transaction.
@@ -43,28 +42,17 @@ internal object RequestFingerprintCodec {
     /**
      * Compares a retry with the committed marker after the conflicting reservation rolls back.
      *
-     * @param fingerprint Application value and provider version of the retry.
+     * @param current Encoded fingerprint of the retry, produced by [encode].
      * @param stored Encoded fingerprint read from the marker, or null if unavailable.
-     * @return True only when the stored encoding is valid, the provider versions match, and the values differ.
+     * @return True only when the format and provider versions match and the encoded values differ.
      */
     fun isMismatch(
-        fingerprint: RequestFingerprint,
+        current: String,
         stored: String?,
     ): Boolean {
-        val prefix = "$PREFIX${fingerprint.version}:"
-        if (stored == null || stored.length > MAX_LENGTH || !stored.startsWith(prefix)) return false
-        val value = decodeValue(stored.substring(prefix.length)) ?: return false
+        val versionPrefix = current.substringBefore(':') + ":"
 
-        return fingerprint.value != value
+        // Equal values always have the same encoding, so comparing the encoded text is sufficient.
+        return stored != null && stored.startsWith(versionPrefix) && stored != current
     }
-
-    private fun decodeValue(value: String): String? =
-        try {
-            val bytes = decoder.decode(value)
-            if (encoder.encodeToString(bytes) == value) bytes.decodeToString(throwOnInvalidSequence = true) else null
-        } catch (_: IllegalArgumentException) {
-            null
-        } catch (_: java.nio.charset.CharacterCodingException) {
-            null
-        }
 }

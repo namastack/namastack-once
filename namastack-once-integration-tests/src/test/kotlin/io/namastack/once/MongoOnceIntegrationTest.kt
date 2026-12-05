@@ -387,7 +387,14 @@ class MongoOnceIntegrationTest : OnceFingerprintContract {
 
     @Test
     fun `reservations outside a transaction and invalid cleanup limits are rejected`() {
-        val marker = IdempotencyMarker("hash", "scope", clock.instant(), null)
+        val marker =
+            IdempotencyMarker(
+                keyHash = "hash",
+                scope = "scope",
+                requestFingerprint = null,
+                createdAt = clock.instant(),
+                expiresAt = null,
+            )
         assertThatThrownBy { repository.reserve(marker) }.isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy { repository.cleanup(clock.instant(), 0) }.isInstanceOf(IllegalArgumentException::class.java)
     }

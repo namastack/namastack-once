@@ -58,7 +58,7 @@ class OnceObservabilityIntegrationTest {
 
     init {
         jdbc.execute(
-            "CREATE TABLE once_marker (idempotency_hash CHAR(64) PRIMARY KEY, scope VARCHAR(200), created_at TIMESTAMP(6), expires_at TIMESTAMP(6), request_fingerprint VARCHAR(512))",
+            "CREATE TABLE once_marker (idempotency_hash CHAR(64) PRIMARY KEY, scope VARCHAR(200), request_fingerprint VARCHAR(512), created_at TIMESTAMP(6), expires_at TIMESTAMP(6))",
         )
         jdbc.execute("CREATE TABLE effects (id INT)")
         registry.observationConfig().observationHandler(DefaultMeterObservationHandler(meters))

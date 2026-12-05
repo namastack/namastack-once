@@ -13,8 +13,8 @@ interface JdbcOnceMarkerQueries {
     /**
      * INSERT reserving one identity before protected application work begins.
      *
-     * Parameters are `:keyHash`, `:scope`, `:createdAt`, `:expiresAt`, and the nullable
-     * `:requestFingerprint`. Timestamps contain UTC fields.
+     * Parameters are `:keyHash`, `:scope`, the nullable `:requestFingerprint`, `:createdAt`, and
+     * the nullable `:expiresAt`. Timestamps contain UTC fields.
      */
     val insertMarker: String
 
