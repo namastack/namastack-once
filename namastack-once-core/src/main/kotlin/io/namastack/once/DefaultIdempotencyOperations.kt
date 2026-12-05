@@ -2,6 +2,7 @@ package io.namastack.once
 
 import io.namastack.once.IdempotencyResult.Duplicate
 import io.namastack.once.IdempotencyResult.Executed
+import io.namastack.once.IdempotencyResult.Mismatch
 import io.namastack.once.instrumentation.OnceInstrumentation
 import io.namastack.once.retention.IdempotencyRetentionContext
 import org.springframework.transaction.PlatformTransactionManager
@@ -14,9 +15,9 @@ import java.util.function.Supplier
 /**
  * Executes application actions and reserves their identities in the same local transaction.
  *
- * Programmatic calls and annotated methods share this execution lifecycle. A successful marker
- * reservation permits the action to run; an existing marker produces a duplicate result. Action
- * failures roll back the transaction before propagating to the caller. Existing transactions are rejected.
+ * Programmatic calls and annotated methods share this execution lifecycle. A successful reservation
+ * permits the action to run. A conflict rolls back the reservation before Once compares any supplied
+ * fingerprint. Action failures roll back the transaction before propagating to the caller.
  *
  * The service never retries application actions or removes markers after an uncertain commit.
  * Business writes must participate in the selected transaction; remote effects are outside it.
@@ -50,10 +51,10 @@ class DefaultIdempotencyOperations
          * nested Once calls and transaction completion callbacks, are rejected before reservation.
          *
          * @param T Type of the newly computed business value.
-         * @param request Identity and retention policy.
+         * @param request Invocation identity, retention policy, and optional request fingerprint.
          * @param action Synchronous application work returning a business value, which may be null.
-         * @return The business value wrapped in [Executed], or [Duplicate] without invoking the action.
-         * @throws IllegalArgumentException if key conversion or marker retention is invalid.
+         * @return The business value wrapped in [Executed], or a skipped [Duplicate] or [Mismatch] outcome.
+         * @throws IllegalArgumentException if key conversion or retention is invalid, or the encoded fingerprint exceeds 512 characters.
          * @throws IllegalStateException if a transaction is already active or ownership checks fail.
          */
         override fun <T> execute(
@@ -76,24 +77,35 @@ class DefaultIdempotencyOperations
             keyHash: String,
             action: Supplier<T>,
         ): IdempotencyResult<T> {
-            try {
-                return transactionTemplate.execute { status ->
-                    validateOwnedTransaction(status)
-                    reserveAndExecute(request, keyHash, status, action)
+            val fingerprint = request.fingerprint
+            val encoded = fingerprint?.let(RequestFingerprintCodec::encode)
+            val result =
+                try {
+                    transactionTemplate.execute { status ->
+                        validateOwnedTransaction(status)
+                        reserveAndExecute(request, keyHash, encoded, status, action)
+                    }
+                } catch (failure: IdempotencyActionFailure) {
+                    throw failure.original
                 }
-            } catch (failure: IdempotencyActionFailure) {
-                throw failure.original
+
+            // A uniqueness violation can poison the transaction. Read only once rollback has completed.
+            if (result is Duplicate && fingerprint != null) {
+                val stored = repository.findRequestFingerprint(keyHash)
+                if (RequestFingerprintCodec.isMismatch(fingerprint, stored)) return Mismatch(result.context)
             }
+            return result
         }
 
         private fun <T> reserveAndExecute(
             request: IdempotencyRequest,
             keyHash: String,
+            fingerprint: String?,
             status: TransactionStatus,
             action: Supplier<T>,
         ): IdempotencyResult<T> {
             try {
-                val marker = createMarker(request, keyHash)
+                val marker = createMarker(request, keyHash, fingerprint)
                 if (!repository.reserve(marker)) {
                     status.setRollbackOnly()
                     val context = IdempotencyDuplicateContext(request.scope, request.key, keyHash)
@@ -120,6 +132,7 @@ class DefaultIdempotencyOperations
         private fun createMarker(
             request: IdempotencyRequest,
             keyHash: String,
+            fingerprint: String?,
         ): IdempotencyMarker {
             val createdAt = clock.instant().toMarkerPrecision()
             val expiresAt =
@@ -137,6 +150,7 @@ class DefaultIdempotencyOperations
                 scope = request.scope,
                 createdAt = createdAt,
                 expiresAt = expiresAt,
+                requestFingerprint = fingerprint,
             )
         }
 

@@ -128,6 +128,9 @@ class OnceCoreSchedulingAutoConfigurationTest {
 
         override fun reserve(marker: IdempotencyMarker): Boolean = error("Reservation is not used by cleanup")
 
+        override fun findRequestFingerprint(keyHash: String): String? =
+            error("Fingerprint lookup is not used by cleanup")
+
         override fun cleanup(
             cutoff: Instant,
             batchSize: Int,

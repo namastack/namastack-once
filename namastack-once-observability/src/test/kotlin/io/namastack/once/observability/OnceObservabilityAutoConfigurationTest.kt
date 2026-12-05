@@ -68,7 +68,7 @@ class OnceObservabilityAutoConfigurationTest {
         JdbcTemplate(
             ds,
         ).execute(
-            "CREATE TABLE once_marker (idempotency_hash CHAR(64) PRIMARY KEY, scope VARCHAR(200), created_at TIMESTAMP, expires_at TIMESTAMP)",
+            "CREATE TABLE once_marker (idempotency_hash CHAR(64) PRIMARY KEY, scope VARCHAR(200), created_at TIMESTAMP, expires_at TIMESTAMP, request_fingerprint VARCHAR(512))",
         )
         val custom =
             object : OnceExecuteObservationConvention {

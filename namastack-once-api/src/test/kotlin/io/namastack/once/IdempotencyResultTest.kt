@@ -10,8 +10,8 @@ class IdempotencyResultTest {
         val fresh: IdempotencyResult<String> = IdempotencyResult.executed("created")
         val duplicate: IdempotencyResult<String> =
             Duplicate(IdempotencyDuplicateContext("op", "key", "hash"))
-        assertThat(fresh.fold({ it }, { "duplicate" })).isEqualTo("created")
-        assertThat(duplicate.fold({ it }, { "duplicate" })).isEqualTo("duplicate")
+        assertThat(fresh.fold({ it }, { "duplicate" }, { "mismatch" })).isEqualTo("created")
+        assertThat(duplicate.fold({ it }, { "duplicate" }, { "mismatch" })).isEqualTo("duplicate")
         assertThat(fresh.wasExecuted()).isTrue()
         assertThat(duplicate.wasExecuted()).isFalse()
     }

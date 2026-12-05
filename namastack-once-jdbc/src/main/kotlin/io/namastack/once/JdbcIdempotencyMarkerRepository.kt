@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionSynchronizationUtils
 import org.springframework.transaction.support.TransactionTemplate
 import java.sql.Types.TIMESTAMP
+import java.sql.Types.VARCHAR
 import java.time.Instant
 import javax.sql.DataSource
 
@@ -89,6 +90,7 @@ class JdbcIdempotencyMarkerRepository(
         return try {
             jdbcClient
                 .sql(queries.insertMarker)
+                .param("requestFingerprint", marker.requestFingerprint, VARCHAR)
                 .param("keyHash", marker.keyHash)
                 .param("scope", marker.scope)
                 .param("createdAt", marker.createdAt.toUtcTimestamp(), TIMESTAMP)
@@ -99,6 +101,21 @@ class JdbcIdempotencyMarkerRepository(
             false
         }
     }
+
+    /**
+     * Reads the nullable fingerprint column after the conflicting insert has rolled back.
+     *
+     * @param keyHash Stored identity digest of the conflicting reservation.
+     * @return The encoded fingerprint, or null if the marker or its fingerprint is absent.
+     * @since 0.2.0
+     */
+    override fun findRequestFingerprint(keyHash: String): String? =
+        jdbcClient
+            .sql(queries.selectRequestFingerprint)
+            .param("keyHash", keyHash)
+            .query { result, _ -> result.getString(1) }
+            .optional()
+            .orElse(null)
 
     /**
      * Deletes one bounded batch of eligible markers in a single database statement.
