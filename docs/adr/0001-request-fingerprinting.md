@@ -62,7 +62,9 @@ Adopt option 3, application-computed fingerprints.
   methods are combined. Invalid declarations fail at startup.
 - Each operation has one optional fingerprint with ordered parts. Every
   part has a value and its own version (default `1`). A provider can select and
-  normalize any fields of its subject.
+  normalize any fields of its subject. A null subject is passed to the provider,
+  which maps it to a non-null value. A provider returning null fails the
+  invocation before the marker is reserved.
   Programmatic callers pass a single part to `IdempotencyRequest.withFingerprint`
   or combine several with `RequestFingerprint.builder()`.
 - Store the part versions and one SHA-256 hash over all values in a nullable

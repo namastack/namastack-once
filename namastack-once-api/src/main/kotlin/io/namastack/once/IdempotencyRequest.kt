@@ -72,7 +72,7 @@ data class IdempotencyRequest(
      * @param subject Input passed to the provider immediately.
      * @param provider Computes the value and supplies its version.
      * @return A new request preserving the identity and retention policy.
-     * @throws IllegalArgumentException if the provider version is less than 1.
+     * @throws IllegalArgumentException if the provider returns null or its version is less than 1.
      * @since 0.2.0
      */
     fun <T> withFingerprint(

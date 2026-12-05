@@ -113,6 +113,14 @@ class FingerprintParameterResolverTest {
             .withMessageContaining("version must be at least 1")
     }
 
+    @Test
+    fun `a null argument is passed to the provider`() {
+        val parameters = resolve("nullable")
+
+        assertThat(fingerprint(parameters, "key", null)).isEqualTo(RequestFingerprint.builder().add("none").build())
+        assertThat(fingerprint(parameters, "key", "a")).isEqualTo(RequestFingerprint.builder().add("a").build())
+    }
+
     private fun resolve(methodName: String): List<FingerprintParameter> =
         AnnotationConfigApplicationContext(Providers::class.java).use { context ->
             val method = Handler::class.java.declaredMethods.single { it.name == methodName }
@@ -154,6 +162,9 @@ class FingerprintParameterResolverTest {
         fun invalidVersion() = InvalidVersionFingerprintProvider()
 
         @Bean
+        fun optional() = IdempotencyFingerprintProvider<String?> { it ?: "none" }
+
+        @Bean
         fun text() = IdempotencyFingerprintProvider<String> { it.trim() }
 
         @Bean
@@ -173,6 +184,11 @@ class FingerprintParameterResolverTest {
         ) = "$first-$unmarked-$amount-$tenant"
 
         fun unmarked(value: String) = value
+
+        fun nullable(
+            key: String,
+            @IdempotencyFingerprint(providerBean = "optional") value: String?,
+        ) = "$key-$value"
 
         fun unregistered(
             @IdempotencyFingerprint(provider = UnregisteredFingerprintProvider::class) value: String,

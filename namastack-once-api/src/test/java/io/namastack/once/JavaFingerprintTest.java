@@ -1,6 +1,7 @@
 package io.namastack.once;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +18,23 @@ class JavaFingerprintTest {
     assertThat(result.wasExecuted()).isFalse();
     String outcome = result.fold(value -> value, duplicate -> "duplicate", mismatch -> "mismatch");
     assertThat(outcome).isEqualTo("mismatch");
+  }
+
+  @Test
+  void passesNullSubjectsToTheProvider() {
+    IdempotencyFingerprintProvider<String> provider = subject -> subject == null ? "none" : subject;
+    var fingerprint = RequestFingerprint.builder().add(null, provider).build();
+
+    assertThat(fingerprint.parts()).containsExactly(new RequestFingerprint.Part("none", 1));
+  }
+
+  @Test
+  void rejectsNullFromTheProvider() {
+    IdempotencyFingerprintProvider<String> provider = subject -> null;
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> RequestFingerprint.builder().add("a", provider))
+        .withMessageContaining("must not return null");
   }
 
   @Test

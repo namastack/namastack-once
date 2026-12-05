@@ -35,7 +35,7 @@ class IdempotentMethodInterceptor(
      *
      * @param invocation Current proxy invocation, including its target and arguments.
      * @return The core result for result-returning methods, or null for void methods.
-     * @throws IllegalArgumentException if the resolved key is null.
+     * @throws IllegalArgumentException if the resolved key is null or a fingerprint provider returns null.
      * @throws IllegalStateException if the method supplies an invalid result wrapper.
      */
     override fun invoke(invocation: MethodInvocation): Any? {

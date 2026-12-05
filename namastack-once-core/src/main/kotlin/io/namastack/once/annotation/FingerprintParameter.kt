@@ -28,6 +28,7 @@ internal class FingerprintParameter(
      *
      * @param builder Receives the computed value and the provider's version as its next part.
      * @param arguments Arguments in method declaration order.
+     * @throws IllegalArgumentException if the provider returns null.
      */
     fun addPart(
         builder: RequestFingerprint.Builder,
