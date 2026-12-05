@@ -17,7 +17,7 @@ lets callers distinguish a retry from reuse of that key for different content.
 - Fingerprinting is opt-in per operation and works with annotated and
   programmatic APIs in Java and Kotlin.
 - A fingerprint is computed from the invocation inputs before the action runs.
-  It can cover selected content across several arguments.
+  The application can combine multiple business fields into one fingerprint.
 - A reused key with different comparable content has a distinct outcome.
   Fingerprint storage must work in every supported SQL dialect and MongoDB.
 
@@ -55,17 +55,15 @@ provider version when it changes.
 
 Adopt option 3, application-computed fingerprints.
 
-- Annotated methods opt in by marking contributing parameters with
-  `@IdempotencyFingerprint`. Once resolves each provider by parameter type,
-  explicit class or Spring bean name and collects the outputs in parameter
-  order. Programmatic callers supply the same ordered fingerprint parts through
-  `IdempotencyRequest`.
-- Each part contains the application-computed fingerprint and provider version
-  (default `1`). Once treats the fingerprint strings as opaque and uses an
-  unambiguous representation of the ordered parts and versions for storage
-  and comparison. There is no additional hashing step in Once.
-- Store the versioned fingerprint in a nullable `request_fingerprint` column
-  in every supported SQL dialect and in a MongoDB marker field.
+- An annotated method may mark one parameter with `@IdempotencyFingerprint`.
+  Once resolves a Spring provider bean by parameter type or the explicit
+  `providerBean` name. Multiple marked parameters fail method validation at startup.
+- Each operation has one optional fingerprint value and one provider version
+  (default `1`). A provider can select and normalize any fields of its subject.
+  Programmatic callers can combine any inputs and pass the resulting value
+  and version through `IdempotencyRequest.withFingerprint(value, version)`.
+- Store the versioned provider output in a nullable `request_fingerprint`
+  column or in the MongoDB marker. Once compares the opaque value directly.
 - On a reservation conflict, read the marker after rollback if the invocation
   uses fingerprinting. Comparable fingerprints that differ produce `Mismatch`.
   Equal fingerprints, missing fingerprints or markers, and incompatible
@@ -81,12 +79,20 @@ how to hash them while keeping its DTOs independent of Once.
 
 ## Consequences
 
-Changing the fingerprint computation or the order of fingerprinted parameters
+Changing which fields contribute or how the provider computes the fingerprint
 requires a version bump. During a version transition, requests across versions
 are deduplicated without a content comparison. Since Once persists the returned
 string, the provider must keep raw request data out of its output. Declarations
 that use neither fingerprinting nor result storage keep the single-insert path.
 
-## Follow-up Work
+## Persisted format
 
-- Define the persisted format for ordered fingerprint parts and provider versions.
+Once writes `v1/<version>:<value>`, where the version is a signed decimal JVM
+`Int` and the value is the unpadded Base64url encoding of the fingerprint's
+UTF-8 bytes. For example, `"a"` at version 1 produces `v1/1:YQ`. An empty
+string is a supplied fingerprint. An operation without a fingerprint leaves
+the SQL column null or the MongoDB field `requestFingerprint` absent.
+
+The complete encoding is limited to 512 ASCII characters across all backends.
+Once rejects longer values before reserving a marker. Readers compare canonical
+encodings with the same provider version.

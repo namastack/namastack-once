@@ -23,7 +23,7 @@ class ExampleSmokeTest {
     var second = handler.handle(command);
 
     assertThat(first.wasExecuted()).isTrue();
-    assertThat(first.fold(Order::id, duplicate -> "duplicate")).isEqualTo(command.orderId());
+    assertThat(first.fold(Order::id, duplicate -> "duplicate", mismatch -> "mismatch")).isEqualTo(command.orderId());
     assertThat(second.wasExecuted()).isFalse();
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM demo_order WHERE id = ?", Integer.class, command.orderId())).isEqualTo(1);
   }
@@ -35,7 +35,7 @@ class ExampleSmokeTest {
     var first = once.execute(request, () -> useCase.create(command));
     var duplicate = once.execute(request, () -> useCase.create(command));
 
-    assertThat(first.fold(Order::id, context -> "duplicate")).isEqualTo(command.orderId());
+    assertThat(first.fold(Order::id, context -> "duplicate", mismatch -> "mismatch")).isEqualTo(command.orderId());
     assertThat(duplicate.wasExecuted()).isFalse();
   }
 

@@ -1,8 +1,13 @@
 package io.namastack.once
 
+import com.mongodb.ConnectionString
+import com.mongodb.MongoClientSettings
 import com.mongodb.MongoException
+import com.mongodb.ReadPreference
 import com.mongodb.client.MongoClient
 import com.mongodb.client.MongoClients
+import com.mongodb.event.CommandListener
+import com.mongodb.event.CommandStartedEvent
 import io.namastack.once.config.JdbcOnceAutoConfiguration
 import io.namastack.once.config.MongoOnceAutoConfiguration
 import io.namastack.once.config.OnceCoreInfrastructureAutoConfiguration
@@ -53,13 +58,14 @@ import javax.sql.DataSource
 
 @Tag("database")
 @Testcontainers
-class MongoOnceIntegrationTest {
+class MongoOnceIntegrationTest : OnceFingerprintContract {
     private lateinit var client: MongoClient
     private lateinit var factory: MongoDatabaseFactory
     private lateinit var mongo: MongoTemplate
     private lateinit var manager: MongoTransactionManager
     private lateinit var repository: MongoIdempotencyMarkerRepository
-    private lateinit var once: DefaultIdempotencyOperations
+    override lateinit var once: DefaultIdempotencyOperations
+        private set
     private lateinit var clock: MutableOnceClock
 
     @BeforeEach
@@ -82,6 +88,45 @@ class MongoOnceIntegrationTest {
     @AfterEach
     fun closeClient() {
         if (::client.isInitialized) client.close()
+    }
+
+    @Test
+    fun `a fingerprint conflict reads the marker from the primary even when the template prefers secondaries`() {
+        val readModes = mutableListOf<String>()
+        val settings =
+            MongoClientSettings
+                .builder()
+                .applyConnectionString(ConnectionString(container.replicaSetUrl))
+                .addCommandListener(
+                    object : CommandListener {
+                        override fun commandStarted(event: CommandStartedEvent) {
+                            if (event.commandName == "find") {
+                                val preference = event.command.getDocument("\$readPreference", null)
+                                readModes.add(preference?.getString("mode")?.value ?: "primary")
+                            }
+                        }
+                    },
+                ).build()
+
+        MongoClients.create(settings).use { monitoredClient ->
+            val monitoredFactory = SimpleMongoClientDatabaseFactory(monitoredClient, factory.mongoDatabase.name)
+            val monitoredTemplate = MongoTemplate(monitoredFactory)
+            monitoredTemplate.setReadPreference(ReadPreference.secondaryPreferred())
+            val monitoredManager = MongoTransactionManager(monitoredFactory)
+            val monitoredRepository =
+                MongoIdempotencyMarkerRepository(monitoredTemplate, monitoredManager, "once_marker")
+            val operations = operations(monitoredRepository, monitoredManager)
+
+            val original = request("prefer-primary").withFingerprint("original")
+            val first = operations.executeWithoutResult(original) {}
+            assertThat(first).isInstanceOf(IdempotencyResult.Executed::class.java)
+            val result = operations.executeWithoutResult(original.withFingerprint("changed")) { error("must skip") }
+
+            assertThat(result).isInstanceOf(IdempotencyResult.Mismatch::class.java)
+            // MongoDB's driver sends primaryPreferred for primary reads on a direct replica-set connection.
+            assertThat(readModes).containsExactly("primaryPreferred")
+            assertThat(monitoredTemplate.readPreference).isEqualTo(ReadPreference.secondaryPreferred())
+        }
     }
 
     @Test
@@ -134,7 +179,7 @@ class MongoOnceIntegrationTest {
                 "fresh"
             }
         val duplicate = once.execute<String>(identity) { error("duplicate must skip") }
-        assertThat(first.fold({ it }, { "duplicate" })).isEqualTo("fresh")
+        assertThat(first.fold({ it }, { "duplicate" }, { "mismatch" })).isEqualTo("fresh")
         assertThat(duplicate.wasExecuted()).isFalse()
         assertThat(markers()).isEqualTo(1)
         assertThat(effects()).isEqualTo(1)
@@ -342,7 +387,14 @@ class MongoOnceIntegrationTest {
 
     @Test
     fun `reservations outside a transaction and invalid cleanup limits are rejected`() {
-        val marker = IdempotencyMarker("hash", "scope", clock.instant(), null)
+        val marker =
+            IdempotencyMarker(
+                keyHash = "hash",
+                scope = "scope",
+                requestFingerprint = null,
+                createdAt = clock.instant(),
+                expiresAt = null,
+            )
         assertThatThrownBy { repository.reserve(marker) }.isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy { repository.cleanup(clock.instant(), 0) }.isInstanceOf(IllegalArgumentException::class.java)
     }

@@ -86,6 +86,7 @@ class PostgresOnceIntegrationTest : AbstractOnceIntegrationTest() {
             CREATE TABLE partitioned_marker (
                 idempotency_hash CHAR(64) PRIMARY KEY,
                 scope VARCHAR(200) NOT NULL,
+                request_fingerprint VARCHAR(512),
                 created_at TIMESTAMP(6) NOT NULL,
                 expires_at TIMESTAMP(6)
             ) PARTITION BY RANGE (idempotency_hash)
@@ -95,12 +96,18 @@ class PostgresOnceIntegrationTest : AbstractOnceIntegrationTest() {
             jdbc.execute("CREATE TABLE marker_a PARTITION OF partitioned_marker FOR VALUES FROM (MINVALUE) TO ('8')")
             jdbc.execute("CREATE TABLE marker_b PARTITION OF partitioned_marker FOR VALUES FROM ('8') TO (MAXVALUE)")
             jdbc.update(
-                "INSERT INTO partitioned_marker VALUES (?, 'scope', CURRENT_TIMESTAMP, TIMESTAMP '2000-01-01')",
+                "INSERT INTO partitioned_marker (idempotency_hash, scope, created_at, expires_at) " +
+                    "VALUES (?, 'scope', CURRENT_TIMESTAMP, TIMESTAMP '2000-01-01')",
                 "0".repeat(64),
             )
-            jdbc.update("INSERT INTO partitioned_marker VALUES (?, 'scope', CURRENT_TIMESTAMP, NULL)", "f".repeat(64))
             jdbc.update(
-                "INSERT INTO partitioned_marker VALUES (?, 'scope', CURRENT_TIMESTAMP, TIMESTAMP '2100-01-01')",
+                "INSERT INTO partitioned_marker (idempotency_hash, scope, created_at, expires_at) " +
+                    "VALUES (?, 'scope', CURRENT_TIMESTAMP, NULL)",
+                "f".repeat(64),
+            )
+            jdbc.update(
+                "INSERT INTO partitioned_marker (idempotency_hash, scope, created_at, expires_at) " +
+                    "VALUES (?, 'scope', CURRENT_TIMESTAMP, TIMESTAMP '2100-01-01')",
                 "e".repeat(64),
             )
             val repository =

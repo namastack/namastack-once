@@ -20,7 +20,9 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 
 /** Shared execution and transaction checks, inherited by every supported database test. */
-interface OnceExecutionContract : OnceDatabaseTestSupport {
+interface OnceExecutionContract :
+    OnceDatabaseTestSupport,
+    OnceFingerprintContract {
     @Test
     fun `commits one effect and marker then skips a duplicate without replaying a value`() {
         val request = request("one")
@@ -30,7 +32,7 @@ interface OnceExecutionContract : OnceDatabaseTestSupport {
                 "new"
             }
         val duplicate = once.executeWithoutResult(request) { error("Duplicate body must not run") }
-        assertThat(first.fold({ it }, { "duplicate" })).isEqualTo("new")
+        assertThat(first.fold({ it }, { "duplicate" }, { "mismatch" })).isEqualTo("new")
         assertThat(duplicate.wasExecuted()).isFalse()
         assertThat(effects()).isEqualTo(1)
         assertThat(markers()).isEqualTo(1)
@@ -254,7 +256,7 @@ interface OnceExecutionContract : OnceDatabaseTestSupport {
         val first = once.executeWithoutResult(identity) { effect("no-value") }
         val duplicate = once.executeWithoutResult(identity) { error("must skip") }
         assertThat(first).isEqualTo(IdempotencyResult.Executed<Void?>(null))
-        assertThat(duplicate.fold({ "executed" }, { it.scope })).isEqualTo(identity.scope)
+        assertThat(duplicate.fold({ "executed" }, { it.scope }, { "mismatch" })).isEqualTo(identity.scope)
         assertThat(markers()).isEqualTo(1)
         assertThat(effects()).isEqualTo(1)
     }
