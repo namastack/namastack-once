@@ -14,6 +14,9 @@ import kotlin.reflect.KClass
  * parameter type. Set either [provider] or [providerBean] to select a specific one. A provider wrapped in
  * an interface-based proxy cannot be found by class and requires [providerBean].
  *
+ * A null argument is passed to the provider, which maps it to a fingerprint value. Declare a nullable
+ * subject type for parameters that accept null.
+ *
  * Annotations on matching interface, superclass, and implementation methods are combined. Repeated
  * annotations on the same parameter must have equal attributes.
  *

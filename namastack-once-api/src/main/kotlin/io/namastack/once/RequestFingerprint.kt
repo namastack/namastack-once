@@ -92,12 +92,18 @@ class RequestFingerprint private constructor(
          * @param subject Input passed to the provider immediately.
          * @param provider Computes the value and supplies its version.
          * @return This builder.
-         * @throws IllegalArgumentException if the provider version is less than 1.
+         * @throws IllegalArgumentException if the provider returns null or its version is less than 1.
          */
         fun <T> add(
             subject: T,
             provider: IdempotencyFingerprintProvider<in T>,
-        ): Builder = add(provider.fingerprint(subject), provider.version())
+        ): Builder {
+            // Java providers can return null despite the non-null return type.
+            val value: String? = provider.fingerprint(subject)
+            requireNotNull(value) { "Fingerprint provider ${provider.javaClass.name} must not return null" }
+
+            return add(value, provider.version())
+        }
 
         /**
          * Creates a fingerprint that is independent of later changes to this builder.
