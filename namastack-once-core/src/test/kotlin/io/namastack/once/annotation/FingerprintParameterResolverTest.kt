@@ -20,7 +20,7 @@ class FingerprintParameterResolverTest {
     fun `a named lambda provider must accept the declared parameter type`() {
         AnnotationConfigApplicationContext(Providers::class.java).use { context ->
             val resolver = FingerprintParameterResolver(context.beanFactory)
-            val method = Handler::class.java.getDeclaredMethod("named", Int::class.java)
+            val method = Handler::class.java.getDeclaredMethod("namedIncompatible", Int::class.java)
 
             assertThatIllegalArgumentException()
                 .isThrownBy { resolver.resolve(listOf(method), Handler::class.java) }
@@ -215,7 +215,7 @@ class FingerprintParameterResolverTest {
             @IdempotencyFingerprint(providerBean = "configured") value: String,
         ) = value
 
-        fun named(
+        fun namedIncompatible(
             @IdempotencyFingerprint(providerBean = "text") amount: Int,
         ) = amount
 

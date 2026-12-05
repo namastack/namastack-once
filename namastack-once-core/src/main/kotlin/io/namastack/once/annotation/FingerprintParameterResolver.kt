@@ -49,21 +49,21 @@ internal class FingerprintParameterResolver(
         }
 
         val parameters =
-            annotations.map { (index, annotation) ->
-                createFingerprintParameter(method, index, annotation, targetClass)
+            annotations.map { (parameterIndex, annotation) ->
+                createFingerprintParameter(method, parameterIndex, annotation, targetClass)
             }
-        validateParts(parameters)
+        validateParameters(parameters)
 
         return parameters
     }
 
     private fun createFingerprintParameter(
         method: Method,
-        index: Int,
+        parameterIndex: Int,
         annotation: IdempotencyFingerprint,
         targetClass: Class<*>,
     ): FingerprintParameter {
-        val parameterType = resolveParameterType(method, index, targetClass)
+        val parameterType = resolveParameterType(method, parameterIndex, targetClass)
         val provider = resolveProvider(annotation, parameterType)
         val providerSubjectType = resolveProviderSubjectType(provider, annotation.providerBean)
         require(providerSubjectType.resolve() == null || providerSubjectType.isAssignableFrom(parameterType)) {
@@ -71,49 +71,51 @@ internal class FingerprintParameterResolver(
         }
 
         @Suppress("UNCHECKED_CAST")
-        return FingerprintParameter(index, provider as IdempotencyFingerprintProvider<Any?>)
+        return FingerprintParameter(parameterIndex, provider as IdempotencyFingerprintProvider<Any?>)
     }
 
     private fun resolveParameterType(
         method: Method,
-        index: Int,
+        parameterIndex: Int,
         targetClass: Class<*>,
     ): ResolvableType {
-        val rawType = method.parameterTypes[index]
+        val rawType = method.parameterTypes[parameterIndex]
         if (rawType.isPrimitive) {
             return ResolvableType.forClass(ClassUtils.resolvePrimitiveIfNecessary(rawType))
         }
 
-        return ResolvableType.forMethodParameter(method, index, targetClass)
+        return ResolvableType.forMethodParameter(method, parameterIndex, targetClass)
     }
 
     private fun resolveProvider(
         annotation: IdempotencyFingerprint,
         parameterType: ResolvableType,
     ): IdempotencyFingerprintProvider<*> {
-        val beanName = annotation.providerBean
+        val providerBeanName = annotation.providerBean
         val providerClass = annotation.provider.java
         val selectsByClass = providerClass != providerInterface
-        require(beanName.isEmpty() || !selectsByClass) { "Choose provider or providerBean, not both" }
+        require(providerBeanName.isEmpty() || !selectsByClass) { "Choose provider or providerBean, not both" }
 
-        if (beanName.isNotEmpty()) return beanFactory.getBean(beanName, providerInterface)
+        if (providerBeanName.isNotEmpty()) return beanFactory.getBean(providerBeanName, providerInterface)
         if (selectsByClass) return beanFactory.getBeanProvider(providerClass).getObject()
 
-        val requiredType = ResolvableType.forClassWithGenerics(providerInterface, parameterType)
+        val providerType = ResolvableType.forClassWithGenerics(providerInterface, parameterType)
 
-        return beanFactory.getBeanProvider<IdempotencyFingerprintProvider<*>>(requiredType).getObject()
+        return beanFactory.getBeanProvider<IdempotencyFingerprintProvider<*>>(providerType).getObject()
     }
 
     private fun resolveProviderSubjectType(
         provider: IdempotencyFingerprintProvider<*>,
-        beanName: String,
+        providerBeanName: String,
     ): ResolvableType {
         val implementationType = ResolvableType.forClass(providerInterface, AopProxyUtils.ultimateTargetClass(provider))
-        if (beanName.isEmpty() || !implementationType.hasUnresolvableGenerics()) return implementationType.getGeneric()
+        if (providerBeanName.isEmpty() || !implementationType.hasUnresolvableGenerics()) {
+            return implementationType.getGeneric()
+        }
 
         // A lambda can erase the subject type that its @Bean factory method declares.
         return try {
-            val declaredType = beanFactory.getMergedBeanDefinition(beanName).resolvableType
+            val declaredType = beanFactory.getMergedBeanDefinition(providerBeanName).resolvableType
             declaredType.`as`(providerInterface).getGeneric()
         } catch (_: NoSuchBeanDefinitionException) {
             // Manually registered singletons can lack bean definition metadata.
@@ -122,7 +124,7 @@ internal class FingerprintParameterResolver(
     }
 
     /** Applies the part limit and version rules of [RequestFingerprint] before the first invocation. */
-    private fun validateParts(parameters: List<FingerprintParameter>) {
+    private fun validateParameters(parameters: List<FingerprintParameter>) {
         if (parameters.isEmpty()) return
 
         val builder = RequestFingerprint.builder()

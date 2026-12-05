@@ -52,7 +52,7 @@ interface OnceFingerprintContract {
 
     @Test
     fun `retrying an unfingerprinted marker cannot establish a fingerprint`() {
-        val request = IdempotencyRequest.of("fingerprint", "legacy")
+        val request = IdempotencyRequest.of("fingerprint", "unfingerprinted")
         once.executeWithoutResult(request) {}
         for (value in listOf("first", "different")) {
             assertThat(retry(request.withFingerprint(value))).isInstanceOf(IdempotencyResult.Duplicate::class.java)
