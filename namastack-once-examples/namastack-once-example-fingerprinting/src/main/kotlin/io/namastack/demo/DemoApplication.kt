@@ -10,8 +10,7 @@ import java.util.UUID
 
 @SpringBootApplication
 class DemoApplication(
-    private val annotated: IdempotentPaymentHandler,
-    private val programmatic: ProgrammaticPaymentHandler,
+    private val payments: ProgrammaticPaymentHandler,
 ) : CommandLineRunner {
     private val logger = LoggerFactory.getLogger(DemoApplication::class.java)
 
@@ -19,10 +18,10 @@ class DemoApplication(
         val requestId = UUID.randomUUID()
         val payment = PaymentCommand(1250, Currency.getInstance("EUR"), UUID.randomUUID())
 
-        logOutcome("Original payment", annotated.record(requestId, payment))
+        logOutcome("Original payment", payments.record(requestId, payment))
         val retry = payment.copy(traceId = UUID.randomUUID())
-        logOutcome("Retry with a new trace ID", programmatic.record(requestId, retry))
-        logOutcome("Retry with a changed amount", annotated.record(requestId, payment.copy(amountMinor = 1500)))
+        logOutcome("Retry with a new trace ID", payments.record(requestId, retry))
+        logOutcome("Retry with a changed amount", payments.record(requestId, payment.copy(amountMinor = 1500)))
     }
 
     private fun logOutcome(attempt: String, result: IdempotencyResult<UUID>) {

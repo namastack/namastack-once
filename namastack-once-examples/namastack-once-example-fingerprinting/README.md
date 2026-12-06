@@ -13,42 +13,31 @@ Run from this directory against the source checkout with JDK 17 or later.
 
 The runner submits three calls with the same request ID and the scope `payment.record`.
 
-| Call | API | Payment | Outcome |
-| --- | --- | --- | --- |
-| Original | Annotated | EUR 12.50 | `Executed` with the new payment ID |
-| Retry with a new trace ID | Programmatic | EUR 12.50 | `Duplicate` |
-| Retry with a changed amount | Annotated | EUR 15.00 | `Mismatch` |
+| Call | Payment | Outcome |
+| --- | --- | --- |
+| Original | EUR 12.50 | `Executed` with the new payment ID |
+| Retry with a new trace ID | EUR 12.50 | `Duplicate` |
+| Retry with a changed amount | EUR 15.00 | `Mismatch` |
 
 Only the first call writes a payment. The marker and payment row commit in the same transaction.
 
 ## Define what counts as a retry
 
-The provider encodes EUR 12.50 as `EUR:1250` and returns its SHA-256 hex digest.
-The trace ID is absent from that input. Once stores the digest with the provider version,
-which defaults to `1`. Bump the version when changing the fields or their encoding.
-A request that encounters an existing marker from another version returns `Duplicate`
-and skips the payment. [PaymentFingerprintProvider.kt](src/main/kotlin/io/namastack/demo/PaymentFingerprintProvider.kt)
+The provider returns `EUR:1250` for EUR 12.50. It uses the ISO currency code and the
+integer amount in minor units. Omitting the trace ID means the same payment can be retried
+with a new trace ID. Once hashes the value and stores the digest with the provider version,
+which defaults to `1`. Bump the version when changing which fields are compared or how they
+are encoded. A retry against a marker from a different version yields `Duplicate` and skips
+the payment. [PaymentFingerprintProvider.kt](src/main/kotlin/io/namastack/demo/PaymentFingerprintProvider.kt)
 
-## Use the annotation or the programmatic API
+## Record the payment
 
-On an `@Idempotent` method, mark the request ID with `@IdempotencyKey` and one
-`PaymentCommand` parameter with `@IdempotencyFingerprint`. Spring selects the provider
-bean by its `IdempotencyFingerprintProvider<PaymentCommand>` type. The method body
-records the payment and wraps its ID with `IdempotencyResult.executed(...)`.
-[IdempotentPaymentHandler.kt](src/main/kotlin/io/namastack/demo/IdempotentPaymentHandler.kt)
-
-To select that provider by name, use `@IdempotencyFingerprint(providerBean = "paymentFingerprintProvider")`.
-
-Programmatic code supplies the same scope, request ID, and versioned fingerprint.
-The callback returns the payment ID directly. [ProgrammaticPaymentHandler.kt](src/main/kotlin/io/namastack/demo/ProgrammaticPaymentHandler.kt)
+Pass the command and its provider to `withFingerprint`. The callback runs only for a new
+payment and returns its ID. [ProgrammaticPaymentHandler.kt](src/main/kotlin/io/namastack/demo/ProgrammaticPaymentHandler.kt)
 
 ```kotlin
 val request = IdempotencyRequest.of(PAYMENT_SCOPE, requestId)
-    .withFingerprint(provider.fingerprint(command), provider.version())
+    .withFingerprint(command, provider)
 
 return once.execute(request) { ledger.record(requestId, command) }
 ```
-
-Both APIs return `IdempotencyResult<UUID>`. The runner uses
-`fold(onExecuted, onDuplicate, onMismatch)` to print the three outcomes.
-[DemoApplication.kt](src/main/kotlin/io/namastack/demo/DemoApplication.kt)

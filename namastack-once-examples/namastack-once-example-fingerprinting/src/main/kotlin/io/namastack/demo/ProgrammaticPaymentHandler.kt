@@ -15,7 +15,7 @@ class ProgrammaticPaymentHandler(
 ) {
     fun record(requestId: UUID, command: PaymentCommand): IdempotencyResult<UUID> {
         val request = IdempotencyRequest.of(PAYMENT_SCOPE, requestId)
-            .withFingerprint(provider.fingerprint(command), provider.version())
+            .withFingerprint(command, provider)
 
         return once.execute(request) { ledger.record(requestId, command) }
     }
