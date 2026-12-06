@@ -12,6 +12,8 @@ import java.util.function.Supplier
  * @param observationRegistrySupplier Shared application registry, resolved on first use.
  * @param executeConventionSupplier Optional application execution convention.
  * @param cleanupConventionSupplier Optional application cleanup convention.
+ *
+ * @author Roland Beisel
  * @since 0.1.0
  */
 class MicrometerOnceInstrumentation(

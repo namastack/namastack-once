@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  * cached per concrete method and target class so inherited declarations retain their own
  * configuration and expressions are parsed once for each combination.
  *
- * @param beanFactory Registry used to resolve Once instances, retention policies, and fingerprint providers.
+ * @param beanFactory Registry used to resolve Once instances and retention policies.
  *
  * @author Roland Beisel
  * @since 0.1.0
@@ -50,7 +50,6 @@ class IdempotentMethodResolver(
         beanFactory.getBeanProvider<TransactionAttributeSource>().ifAvailable
             ?: AnnotationTransactionAttributeSource()
     private val retentionPolicyResolver = IdempotentRetentionPolicyResolver(beanFactory)
-    private val fingerprintParameterResolver = FingerprintParameterResolver(beanFactory)
 
     /**
      * Resolves the concrete implementation method and caches its validated metadata.
@@ -123,7 +122,6 @@ class IdempotentMethodResolver(
             scope = annotation.scope,
             keyExpression = annotation.key.takeIf { it.isNotBlank() }?.let(expressionParser::parseExpression),
             keyParameterIndex = keyParameterIndex,
-            fingerprintParameters = fingerprintParameterResolver.resolve(declarations, targetClass),
             operations = operations,
             retentionPolicy = retentionPolicyResolver.resolve(annotation),
             returnsVoid = returnsVoid(method),

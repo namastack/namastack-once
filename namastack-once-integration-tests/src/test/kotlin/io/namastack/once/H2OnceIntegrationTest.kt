@@ -12,6 +12,7 @@ import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy
 import org.springframework.jdbc.support.JdbcTransactionManager
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
+import java.nio.charset.CharacterCodingException
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -24,6 +25,24 @@ class H2OnceIntegrationTest : AbstractOnceIntegrationTest() {
 
     override fun createDataSource(): DataSource =
         DriverManagerDataSource("jdbc:h2:mem:once_${UUID.randomUUID()};DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=3000", "sa", "")
+
+    @Test
+    fun `malformed identities and fingerprints never reserve a marker or invoke the action`() {
+        val valid = IdempotencyRequest.of("?", "?")
+        val invalid =
+            listOf(
+                IdempotencyRequest.of("\uD800", "?"),
+                IdempotencyRequest.of("?", "\uDC00"),
+                valid.withFingerprint("\uD800"),
+            )
+
+        invalid.forEach { request ->
+            assertThatThrownBy { once.executeWithoutResult(request) { error("must skip") } }
+                .isInstanceOf(CharacterCodingException::class.java)
+        }
+        assertThat(jdbc.queryForObject<Int>("SELECT COUNT(*) FROM once_marker")).isZero()
+        assertThat(once.executeWithoutResult(valid.withFingerprint("?")) {}.wasExecuted()).isTrue()
+    }
 
     @Test
     fun `only fingerprinted conflicts read the marker and a missing marker after rollback skips the action`() {

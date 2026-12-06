@@ -2,9 +2,20 @@ package io.namastack.once
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.nio.charset.CharacterCodingException
 
 class IdempotencyKeyHasherTest {
     private val hasher = IdempotencyKeyHasher()
+
+    @Test
+    fun `rejects malformed UTF-16 in either identity component and preserves valid supplementary characters`() {
+        for (invalid in listOf("\uD800", "\uDC00")) {
+            assertThrows<CharacterCodingException> { hasher.hash(invalid, "key") }
+            assertThrows<CharacterCodingException> { hasher.hash("scope", invalid) }
+        }
+        assertThat(hasher.hash("?", "😀")).isEqualTo("89aaa4ae982784ce8ce1040264670c5588c6042c2833003f2c8cc48961ff0fb3")
+    }
 
     @Test
     fun `framing prevents concatenation ambiguity and preserves exact string contents`() {

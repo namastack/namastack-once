@@ -1,12 +1,10 @@
 package io.namastack.once
 
 /**
- * Computes one part of a request fingerprint from an invocation input.
+ * Computes a request fingerprint for [IdempotencyRequest.withFingerprint].
  *
  * The provider chooses which fields define equality and how to normalize them. Once stores a hash of
- * the returned string with [version] and compares values produced by the same version. Annotated
- * methods apply the provider to the selected argument. Programmatic callers pass it to
- * [IdempotencyRequest.withFingerprint] or [RequestFingerprint.Builder.add].
+ * the returned string with [version] and compares values produced by the same version.
  *
  * @param T Type of the fingerprinted subject. Use a nullable type if the subject can be null.
  *
@@ -17,7 +15,7 @@ fun interface IdempotencyFingerprintProvider<T> {
     /**
      * Computes the fingerprint before Once reserves the marker.
      *
-     * @param subject Annotated argument or input supplied by a programmatic caller, null if the caller passes null.
+     * @param subject Input supplied by the caller.
      * @return Stable, non-null string of any length. Equivalent inputs must produce the same value. Map a null
      * subject to a value of your choice, distinct from other values if null is a different request.
      */

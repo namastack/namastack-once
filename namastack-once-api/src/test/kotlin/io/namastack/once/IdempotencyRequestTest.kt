@@ -23,7 +23,7 @@ class IdempotencyRequestTest {
     fun `selecting a fingerprint replaces it and preserves the other options`() {
         val policy = DurationIdempotencyRetentionPolicy(Duration.ofDays(2))
         val original = IdempotencyRequest.of("order.create", "request").withRetentionPolicy(policy)
-        val expected = RequestFingerprint.builder().add("second", 2).build()
+        val expected = RequestFingerprint("second", 2)
 
         val selected = original.withFingerprint("first").withFingerprint("second", 2)
 

@@ -11,7 +11,7 @@ class JavaFingerprintTest {
     IdempotencyFingerprintProvider<String> provider = String::trim;
     var request = IdempotencyRequest.of("order", "key").withFingerprint(" a ", provider);
 
-    assertThat(request.fingerprint().parts()).containsExactly(new RequestFingerprint.Part("a", 1));
+    assertThat(request.fingerprint()).isEqualTo(new RequestFingerprint("a", 1));
     assertThat(request.withFingerprint("a")).isEqualTo(request);
     var context = new IdempotencyDuplicateContext(request.scope(), request.key(), "hash");
     IdempotencyResult<String> result = new IdempotencyResult.Mismatch<>(context);
@@ -23,9 +23,9 @@ class JavaFingerprintTest {
   @Test
   void passesNullSubjectsToTheProvider() {
     IdempotencyFingerprintProvider<String> provider = subject -> subject == null ? "none" : subject;
-    var fingerprint = RequestFingerprint.builder().add(null, provider).build();
+    var fingerprint = IdempotencyRequest.of("order", "key").withFingerprint(null, provider).fingerprint();
 
-    assertThat(fingerprint.parts()).containsExactly(new RequestFingerprint.Part("none", 1));
+    assertThat(fingerprint).isEqualTo(new RequestFingerprint("none", 1));
   }
 
   @Test
@@ -33,19 +33,7 @@ class JavaFingerprintTest {
     IdempotencyFingerprintProvider<String> provider = subject -> null;
 
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> RequestFingerprint.builder().add("a", provider))
+        .isThrownBy(() -> IdempotencyRequest.of("order", "key").withFingerprint("a", provider))
         .withMessageContaining("must not return null");
-  }
-
-  @Test
-  void combinesSeveralParts() {
-    IdempotencyFingerprintProvider<Object> provider = Object::toString;
-    var fingerprint = RequestFingerprint.builder().add("a").add("b", 2).add(42, provider).build();
-    var request = IdempotencyRequest.of("order", "key").withFingerprint(fingerprint);
-
-    assertThat(request.fingerprint().parts()).containsExactly(
-        new RequestFingerprint.Part("a", 1),
-        new RequestFingerprint.Part("b", 2),
-        new RequestFingerprint.Part("42", 1));
   }
 }

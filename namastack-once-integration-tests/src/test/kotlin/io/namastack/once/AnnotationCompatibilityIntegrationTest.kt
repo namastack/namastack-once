@@ -1,6 +1,5 @@
 package io.namastack.once
 
-import io.namastack.once.annotation.IdempotencyFingerprint
 import io.namastack.once.annotation.IdempotencyKey
 import io.namastack.once.annotation.Idempotent
 import io.namastack.once.annotation.IdempotentMethodInterceptor
@@ -61,6 +60,7 @@ class AnnotationCompatibilityIntegrationTest {
             second.handle("same-key")
         }
 
+        assertThat(jdbc.queryForObject<Int>("SELECT COUNT(request_fingerprint) FROM once_marker")).isZero()
         assertThat(jdbc.queryForList<String>("SELECT scope FROM once_marker"))
             .containsExactlyInAnyOrder("first", "second")
         assertThat(jdbc.queryForList<String>("SELECT id FROM business_effect"))
@@ -136,153 +136,6 @@ class AnnotationCompatibilityIntegrationTest {
             .containsExactly("alias-scope")
         assertThat(jdbc.queryForList<String>("SELECT id FROM business_effect"))
             .containsExactly("aliased-key")
-    }
-
-    @Test
-    fun `one annotated command has the same fingerprint as a programmatic request`() {
-        beanFactory.registerSingleton("payments", PaymentFingerprintProvider())
-        beanFactory.registerSingleton("foldCase", IdempotencyFingerprintProvider<String> { it.lowercase() })
-        beanFactory.registerSingleton("trim", IdempotencyFingerprintProvider<String> { it.trim() })
-        val target = FingerprintHandler()
-        val handler = proxy(target)
-        val payment = Payment(7, "eur", "trace1")
-        assertThat(handler.handle("key", payment)).isEqualTo(IdempotencyResult.executed("created"))
-        val request = IdempotencyRequest.of("annotated", "key").withFingerprint("EUR:7", 9)
-        assertThat(once.executeWithoutResult(request) { error("must skip") })
-            .isInstanceOf(IdempotencyResult.Duplicate::class.java)
-        assertThat(handler.handle("key", payment.copy(currency = "EUR", traceId = "trace2")))
-            .isInstanceOf(IdempotencyResult.Duplicate::class.java)
-        assertThat(handler.handle("key", payment.copy(amount = 8))).isInstanceOf(IdempotencyResult.Mismatch::class.java)
-
-        handler.named("key", "ABC")
-        assertThat(handler.named("key", "abc")).isInstanceOf(IdempotencyResult.Duplicate::class.java)
-        handler.handleWithoutResult("key", "original")
-        handler.handleWithoutResult("key", "changed")
-        assertThat(target.executions()).isEqualTo(3)
-    }
-
-    @Test
-    fun `combines fingerprint parameters from interface and implementation`() {
-        val payments = PaymentFingerprintProvider()
-        val tenants = TenantFingerprintProvider()
-        beanFactory.registerSingleton("payments", payments)
-        beanFactory.registerSingleton("tenants", tenants)
-        val handler = proxy(TenantPaymentHandler())
-        val payment = Payment(7, "eur", "trace")
-        assertThat(handler.pay("key", "Acme", payment, "first")).isEqualTo(IdempotencyResult.executed("created"))
-
-        val fingerprint =
-            RequestFingerprint
-                .builder()
-                .add("acme", tenants)
-                .add(payment, payments)
-                .build()
-        val request = IdempotencyRequest.of("combined", "key").withFingerprint(fingerprint)
-        assertThat(jdbc.queryForObject<String>("SELECT request_fingerprint FROM once_marker")).startsWith("1,9:")
-        assertThat(once.executeWithoutResult(request) { error("must skip") })
-            .isInstanceOf(IdempotencyResult.Duplicate::class.java)
-        assertThat(handler.pay("key", "ACME", payment, "second")).isInstanceOf(IdempotencyResult.Duplicate::class.java)
-        assertThat(handler.pay("key", "other", payment, "first")).isInstanceOf(IdempotencyResult.Mismatch::class.java)
-        assertThat(handler.pay("key", "Acme", payment.copy(amount = 8), "first"))
-            .isInstanceOf(IdempotencyResult.Mismatch::class.java)
-    }
-
-    @Test
-    fun `a repeated fingerprint annotation must select the same provider`() {
-        val handlers = listOf(ConflictingProviderBeanHandler::class.java, ConflictingProviderClassHandler::class.java)
-        for (handler in handlers) {
-            assertThatThrownBy { resolver.validateClass(handler) }
-                .isInstanceOf(IllegalArgumentException::class.java)
-                .hasMessageContaining("must select the same provider")
-        }
-    }
-
-    data class Payment(
-        val amount: Int,
-        val currency: String,
-        val traceId: String,
-    )
-
-    class PaymentFingerprintProvider : IdempotencyFingerprintProvider<Payment> {
-        override fun version() = 9
-
-        override fun fingerprint(subject: Payment) = "${subject.currency.uppercase()}:${subject.amount}"
-    }
-
-    interface FingerprintPort {
-        @Idempotent(scope = "annotated")
-        fun handle(
-            @IdempotencyKey key: String,
-            @IdempotencyFingerprint payment: Payment,
-        ): IdempotencyResult<String>
-    }
-
-    class TenantFingerprintProvider : IdempotencyFingerprintProvider<String> {
-        override fun fingerprint(subject: String) = subject.lowercase()
-    }
-
-    interface TenantPaymentPort {
-        @Idempotent(scope = "combined")
-        fun pay(
-            @IdempotencyKey key: String,
-            tenant: String,
-            @IdempotencyFingerprint payment: Payment,
-            traceId: String,
-        ): IdempotencyResult<String>
-    }
-
-    open class TenantPaymentHandler : TenantPaymentPort {
-        override fun pay(
-            key: String,
-            @IdempotencyFingerprint(provider = TenantFingerprintProvider::class) tenant: String,
-            payment: Payment,
-            traceId: String,
-        ): IdempotencyResult<String> = IdempotencyResult.executed("created")
-    }
-
-    open class ConflictingProviderClassHandler : FingerprintPort {
-        override fun handle(
-            key: String,
-            @IdempotencyFingerprint(provider = PaymentFingerprintProvider::class) payment: Payment,
-        ): IdempotencyResult<String> = IdempotencyResult.executed("created")
-    }
-
-    open class ConflictingProviderBeanHandler : FingerprintPort {
-        override fun handle(
-            key: String,
-            @IdempotencyFingerprint(providerBean = "payments") payment: Payment,
-        ): IdempotencyResult<String> = IdempotencyResult.executed("created")
-    }
-
-    open class FingerprintHandler : FingerprintPort {
-        private var executions = 0
-
-        override fun handle(
-            key: String,
-            @IdempotencyFingerprint payment: Payment,
-        ): IdempotencyResult<String> {
-            executions++
-            return IdempotencyResult.executed("created")
-        }
-
-        @Idempotent(scope = "namedFingerprint")
-        open fun named(
-            @IdempotencyKey key: String,
-            @IdempotencyFingerprint(providerBean = "foldCase") name: String,
-        ): IdempotencyResult<String> {
-            executions++
-            return IdempotencyResult.executed(name)
-        }
-
-        @Idempotent(scope = "voidFingerprint")
-        open fun handleWithoutResult(
-            @IdempotencyKey key: String,
-            @IdempotencyFingerprint(providerBean = "trim") value: String,
-        ) {
-            executions++
-        }
-
-        open fun executions() = executions
     }
 
     private fun <T : Any> proxy(

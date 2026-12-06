@@ -8,7 +8,7 @@ import io.namastack.once.retention.IdempotencyRetentionPolicy
  *
  * @property scope Stable, non-blank key namespace, at most 200 UTF-16 characters.
  * @property key Non-null application key, converted to a canonical non-blank string before execution.
- * @property fingerprint Optional fingerprint of the request content, consisting of versioned parts.
+ * @property fingerprint Optional versioned fingerprint of the request content.
  * @property retentionPolicy Computes the earliest cleanup time for new reservations; [of] selects unlimited retention.
  * @throws IllegalArgumentException if the scope is blank or exceeds 200 UTF-16 characters.
  *
@@ -38,14 +38,14 @@ data class IdempotencyRequest(
     /**
      * Selects the fingerprint compared for this request, replacing any other fingerprint.
      *
-     * @param fingerprint One or more versioned parts identifying an equivalent retry.
+     * @param fingerprint Versioned value identifying an equivalent retry.
      * @return A new request preserving the identity and retention policy.
      * @since 0.2.0
      */
     fun withFingerprint(fingerprint: RequestFingerprint): IdempotencyRequest = copy(fingerprint = fingerprint)
 
     /**
-     * Selects a fingerprint with a single application-computed part, replacing any other fingerprint.
+     * Selects a fingerprint with an application-computed value, replacing any other fingerprint.
      *
      * @param value Application-computed fingerprint of the content that identifies an equivalent retry.
      * @param version Version of the fingerprint computation, at least 1. Defaults to 1.
@@ -57,16 +57,10 @@ data class IdempotencyRequest(
     fun withFingerprint(
         value: String,
         version: Int = 1,
-    ): IdempotencyRequest =
-        withFingerprint(
-            RequestFingerprint
-                .builder()
-                .add(value, version)
-                .build(),
-        )
+    ): IdempotencyRequest = withFingerprint(RequestFingerprint(value, version))
 
     /**
-     * Selects a fingerprint with a single provider-computed part, replacing any other fingerprint.
+     * Selects a fingerprint with a provider-computed value, replacing any other fingerprint.
      *
      * @param T Type of the fingerprinted subject.
      * @param subject Input passed to the provider immediately.
@@ -78,13 +72,12 @@ data class IdempotencyRequest(
     fun <T> withFingerprint(
         subject: T,
         provider: IdempotencyFingerprintProvider<in T>,
-    ): IdempotencyRequest =
-        withFingerprint(
-            RequestFingerprint
-                .builder()
-                .add(subject, provider)
-                .build(),
-        )
+    ): IdempotencyRequest {
+        // Java providers can return null despite the Kotlin return type.
+        val value: String? = provider.fingerprint(subject)
+        requireNotNull(value) { "Fingerprint provider ${provider.javaClass.name} must not return null" }
+        return withFingerprint(value, provider.version())
+    }
 
     companion object {
         /**

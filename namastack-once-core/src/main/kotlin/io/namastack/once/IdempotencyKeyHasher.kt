@@ -17,9 +17,10 @@ class IdempotencyKeyHasher {
      * @param scope Stable namespace in which invocation keys are unique.
      * @param key Canonical application key produced by the key normalizer.
      * @return The 64-character lowercase hexadecimal SHA-256 identity.
+     * @throws java.nio.charset.CharacterCodingException if the scope or normalized key contains malformed UTF-16.
      */
     fun hash(
         scope: String,
         key: String,
-    ): String = LengthPrefixedSha256.hash(listOf(scope, key))
+    ): String = LengthPrefixedSha256.hash(scope, key)
 }

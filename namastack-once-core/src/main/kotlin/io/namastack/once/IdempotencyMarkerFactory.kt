@@ -27,6 +27,7 @@ internal class IdempotencyMarkerFactory(
      * @param request Invocation identity, retention policy, and optional request fingerprint.
      * @return Marker ready for reservation, with timestamps at microsecond precision.
      * @throws IllegalArgumentException if the key or retention is invalid.
+     * @throws java.nio.charset.CharacterCodingException if the scope, normalized key, or the fingerprint value contains malformed UTF-16.
      * @throws org.springframework.core.convert.ConversionException if a registered key converter fails.
      */
     fun create(request: IdempotencyRequest): IdempotencyMarker {

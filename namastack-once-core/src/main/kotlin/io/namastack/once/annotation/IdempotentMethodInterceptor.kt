@@ -2,7 +2,6 @@ package io.namastack.once.annotation
 
 import io.namastack.once.IdempotencyRequest
 import io.namastack.once.IdempotencyResult
-import io.namastack.once.RequestFingerprint
 import org.aopalliance.intercept.MethodInterceptor
 import org.aopalliance.intercept.MethodInvocation
 import org.springframework.aop.support.AopUtils
@@ -14,9 +13,8 @@ import org.springframework.core.DefaultParameterNameDiscoverer
 /**
  * Adapts annotated methods to the programmatic idempotency execution lifecycle.
  *
- * The interceptor resolves the key and computes the optional fingerprint before calling
- * [io.namastack.once.IdempotencyOperations]. Result-returning methods expose the same execution,
- * duplicate, or mismatch outcome as programmatic calls. Void methods discard the result.
+ * The interceptor resolves the invocation key and passes the request to [io.namastack.once.IdempotencyOperations].
+ * Result-returning methods expose the execution or duplicate outcome. Void methods discard the result.
  *
  * @param methodResolver Provides validated metadata for the concrete target method.
  * @param beanFactory Resolves beans referenced by key expressions.
@@ -35,7 +33,7 @@ class IdempotentMethodInterceptor(
      *
      * @param invocation Current proxy invocation, including its target and arguments.
      * @return The core result for result-returning methods, or null for void methods.
-     * @throws IllegalArgumentException if the resolved key is null or a fingerprint provider returns null.
+     * @throws IllegalArgumentException if the resolved key is null.
      * @throws IllegalStateException if the method supplies an invalid result wrapper.
      */
     override fun invoke(invocation: MethodInvocation): Any? {
@@ -43,12 +41,11 @@ class IdempotentMethodInterceptor(
         val targetClass = AopUtils.getTargetClass(target)
         val methodMetadata = methodResolver.resolve(invocation.method, targetClass)
         val invocationKey = resolveInvocationKey(invocation, target, methodMetadata)
-        val fingerprint = computeFingerprint(invocation, methodMetadata)
         val request =
             IdempotencyRequest(
                 scope = methodMetadata.scope,
                 key = invocationKey,
-                fingerprint = fingerprint,
+                fingerprint = null,
                 retentionPolicy = methodMetadata.retentionPolicy,
             )
 
@@ -83,18 +80,6 @@ class IdempotentMethodInterceptor(
             }
 
         return requireNotNull(invocationKey) { "Idempotency key must not be null" }
-    }
-
-    private fun computeFingerprint(
-        invocation: MethodInvocation,
-        methodMetadata: IdempotentMethodMetadata,
-    ): RequestFingerprint? {
-        if (methodMetadata.fingerprintParameters.isEmpty()) return null
-
-        val builder = RequestFingerprint.builder()
-        methodMetadata.fingerprintParameters.forEach { it.addPart(builder, invocation.arguments) }
-
-        return builder.build()
     }
 
     private fun invokeProtectedMethod(

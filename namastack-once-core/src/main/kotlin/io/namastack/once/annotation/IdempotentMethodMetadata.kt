@@ -12,7 +12,6 @@ import java.lang.reflect.Method
  * @property scope Stable application scope identifying the protected action.
  * @property keyExpression Parsed expression, or null when a parameter supplies the key.
  * @property keyParameterIndex Zero-based key parameter position, or null when an expression supplies it.
- * @property fingerprintParameters Parameters and providers used to fingerprint the request, empty without a fingerprint.
  * @property operations Fixed execution service selected by operationsBean or Spring's default bean resolution.
  * @property retentionPolicy Policy applied to new marker reservations.
  * @property returnsVoid Whether the adapter discards the core result on normal return.
@@ -25,7 +24,6 @@ internal data class IdempotentMethodMetadata(
     val scope: String,
     val keyExpression: Expression?,
     val keyParameterIndex: Int?,
-    val fingerprintParameters: List<FingerprintParameter>,
     val operations: IdempotencyOperations,
     val retentionPolicy: IdempotencyRetentionPolicy,
     val returnsVoid: Boolean,
