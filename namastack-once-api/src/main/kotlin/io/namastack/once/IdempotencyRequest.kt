@@ -4,10 +4,11 @@ import io.namastack.once.retention.ForeverIdempotencyRetentionPolicy
 import io.namastack.once.retention.IdempotencyRetentionPolicy
 
 /**
- * Immutable identity and retention options for a configured Once instance.
+ * Invocation identity, retention policy, and optional request fingerprint for a configured Once instance.
  *
  * @property scope Stable, non-blank key namespace, at most 200 UTF-16 characters.
  * @property key Non-null application key, converted to a canonical non-blank string before execution.
+ * @property fingerprint Optional versioned fingerprint of the request content.
  * @property retentionPolicy Computes the earliest cleanup time for new reservations; [of] selects unlimited retention.
  * @throws IllegalArgumentException if the scope is blank or exceeds 200 UTF-16 characters.
  *
@@ -18,6 +19,7 @@ import io.namastack.once.retention.IdempotencyRetentionPolicy
 data class IdempotencyRequest(
     val scope: String,
     val key: Any,
+    val fingerprint: RequestFingerprint?,
     val retentionPolicy: IdempotencyRetentionPolicy,
 ) {
     init {
@@ -32,6 +34,50 @@ data class IdempotencyRequest(
      * @return A new request preserving the scope and key.
      */
     fun withRetentionPolicy(policy: IdempotencyRetentionPolicy): IdempotencyRequest = copy(retentionPolicy = policy)
+
+    /**
+     * Selects the fingerprint compared for this request, replacing any other fingerprint.
+     *
+     * @param fingerprint Versioned value identifying an equivalent retry.
+     * @return A new request preserving the identity and retention policy.
+     * @since 0.2.0
+     */
+    fun withFingerprint(fingerprint: RequestFingerprint): IdempotencyRequest = copy(fingerprint = fingerprint)
+
+    /**
+     * Selects a fingerprint with an application-computed value, replacing any other fingerprint.
+     *
+     * @param value Application-computed fingerprint of the content that identifies an equivalent retry.
+     * @param version Version of the fingerprint computation, at least 1. Defaults to 1.
+     * @return A new request preserving the identity and retention policy.
+     * @throws IllegalArgumentException if the version is less than 1.
+     * @since 0.2.0
+     */
+    @JvmOverloads
+    fun withFingerprint(
+        value: String,
+        version: Int = 1,
+    ): IdempotencyRequest = withFingerprint(RequestFingerprint(value, version))
+
+    /**
+     * Selects a fingerprint with a provider-computed value, replacing any other fingerprint.
+     *
+     * @param T Type of the fingerprinted subject.
+     * @param subject Input passed to the provider immediately.
+     * @param provider Computes the value and supplies its version.
+     * @return A new request preserving the identity and retention policy.
+     * @throws IllegalArgumentException if the provider returns null or its version is less than 1.
+     * @since 0.2.0
+     */
+    fun <T> withFingerprint(
+        subject: T,
+        provider: IdempotencyFingerprintProvider<in T>,
+    ): IdempotencyRequest {
+        // Java providers can return null despite the Kotlin return type.
+        val value: String? = provider.fingerprint(subject)
+        requireNotNull(value) { "Fingerprint provider ${provider.javaClass.name} must not return null" }
+        return withFingerprint(value, provider.version())
+    }
 
     companion object {
         /**
@@ -50,6 +96,7 @@ data class IdempotencyRequest(
             IdempotencyRequest(
                 scope = scope,
                 key = key,
+                fingerprint = null,
                 retentionPolicy = ForeverIdempotencyRetentionPolicy,
             )
     }

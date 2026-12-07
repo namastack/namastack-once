@@ -3,6 +3,7 @@ IF OBJECT_ID('once_marker', 'U') IS NULL
 CREATE TABLE once_marker (
     idempotency_hash CHAR(64) NOT NULL PRIMARY KEY,
     scope NVARCHAR(200) NOT NULL,
+    request_fingerprint VARCHAR(255) NULL,
     created_at DATETIME2(6) NOT NULL,
     expires_at DATETIME2(6) NULL
 );

@@ -60,6 +60,7 @@ class AnnotationCompatibilityIntegrationTest {
             second.handle("same-key")
         }
 
+        assertThat(jdbc.queryForObject<Int>("SELECT COUNT(request_fingerprint) FROM once_marker")).isZero()
         assertThat(jdbc.queryForList<String>("SELECT scope FROM once_marker"))
             .containsExactlyInAnyOrder("first", "second")
         assertThat(jdbc.queryForList<String>("SELECT id FROM business_effect"))

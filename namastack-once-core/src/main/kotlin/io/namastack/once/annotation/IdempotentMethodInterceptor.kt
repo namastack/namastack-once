@@ -13,9 +13,8 @@ import org.springframework.core.DefaultParameterNameDiscoverer
 /**
  * Adapts annotated methods to the programmatic idempotency execution lifecycle.
  *
- * The interceptor resolves a key and delegates transaction ownership to [io.namastack.once.IdempotencyOperations].
- * Void methods discard that normal result; result-returning methods expose the same flat execution
- * or duplicate outcome as programmatic calls. Application exceptions propagate through the core.
+ * The interceptor resolves the invocation key and passes the request to [io.namastack.once.IdempotencyOperations].
+ * Result-returning methods expose the execution or duplicate outcome. Void methods discard the result.
  *
  * @param methodResolver Provides validated metadata for the concrete target method.
  * @param beanFactory Resolves beans referenced by key expressions.
@@ -43,9 +42,12 @@ class IdempotentMethodInterceptor(
         val methodMetadata = methodResolver.resolve(invocation.method, targetClass)
         val invocationKey = resolveInvocationKey(invocation, target, methodMetadata)
         val request =
-            IdempotencyRequest
-                .of(methodMetadata.scope, invocationKey)
-                .withRetentionPolicy(methodMetadata.retentionPolicy)
+            IdempotencyRequest(
+                scope = methodMetadata.scope,
+                key = invocationKey,
+                fingerprint = null,
+                retentionPolicy = methodMetadata.retentionPolicy,
+            )
 
         val executionResult =
             methodMetadata.operations.execute(request) {

@@ -22,7 +22,7 @@ class OnceAutoConfigurationIntegrationTest {
             handler.process("void")
             val created = handler.create("value")
             val duplicate = handler.create("value")
-            assertThat(created.fold({ it }, { "duplicate" })).isEqualTo("created-value")
+            assertThat(created.fold({ it }, { "duplicate" }, { "mismatch" })).isEqualTo("created-value")
             assertThat(duplicate.wasExecuted()).isFalse()
             assertThat(handler.processWithResult("empty").wasExecuted()).isTrue()
             assertThat(handler.processWithResult("empty").wasExecuted()).isFalse()

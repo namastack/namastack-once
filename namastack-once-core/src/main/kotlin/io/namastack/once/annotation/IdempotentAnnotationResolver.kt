@@ -66,6 +66,23 @@ internal object IdempotentAnnotationResolver {
         ReflectionUtils.getAllDeclaredMethods(targetClass).any { find(it, targetClass) != null }
 
     /**
+     * Finds parameter annotations across matching declarations of the same method.
+     *
+     * @param A Parameter annotation to find.
+     * @param declarations Matching implementation, superclass, and interface methods.
+     * @return Distinct annotations with their parameter indexes. Repeated declarations count once.
+     */
+    inline fun <reified A : Annotation> findParameterAnnotations(declarations: List<Method>): Set<IndexedValue<A>> =
+        buildSet {
+            for (method in declarations) {
+                for ((index, parameter) in method.parameters.withIndex()) {
+                    val annotation = parameter.getAnnotation(A::class.java) ?: continue
+                    add(IndexedValue(index, annotation))
+                }
+            }
+        }
+
+    /**
      * Collects declarations resolving to the same concrete implementation method.
      *
      * Includes superclass and target-interface declarations, even when the superclass supplying

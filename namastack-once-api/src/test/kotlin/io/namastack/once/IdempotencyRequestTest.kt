@@ -20,6 +20,19 @@ class IdempotencyRequestTest {
     }
 
     @Test
+    fun `selecting a fingerprint replaces it and preserves the other options`() {
+        val policy = DurationIdempotencyRetentionPolicy(Duration.ofDays(2))
+        val original = IdempotencyRequest.of("order.create", "request").withRetentionPolicy(policy)
+        val expected = RequestFingerprint("second", 2)
+
+        val selected = original.withFingerprint("first").withFingerprint("second", 2)
+
+        assertThat(original.fingerprint).isNull()
+        assertThat(selected).isEqualTo(original.copy(fingerprint = expected))
+        assertThat(selected).isEqualTo(original.withFingerprint(expected))
+    }
+
+    @Test
     fun `invalid scopes fail before invocation`() {
         assertThatIllegalArgumentException().isThrownBy { IdempotencyRequest.of(" ", "key") }
         assertThatIllegalArgumentException().isThrownBy { IdempotencyRequest.of("x".repeat(201), "key") }

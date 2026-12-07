@@ -27,7 +27,7 @@ class ExampleSmokeTest {
         val command = OrderCommand(UUID.randomUUID(), UUID.randomUUID().toString())
         val first = orders.handle(command)
         val duplicate = orders.handle(command)
-        assertThat(first.fold({ it.id }, { "duplicate" })).isEqualTo(command.orderId)
+        assertThat(first.fold({ it.id }, { "duplicate" }, { "mismatch" })).isEqualTo(command.orderId)
         assertThat(duplicate.wasExecuted()).isFalse()
     }
 

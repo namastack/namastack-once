@@ -58,7 +58,7 @@ class OnceObservabilityIntegrationTest {
 
     init {
         jdbc.execute(
-            "CREATE TABLE once_marker (idempotency_hash CHAR(64) PRIMARY KEY, scope VARCHAR(200), created_at TIMESTAMP(6), expires_at TIMESTAMP(6))",
+            "CREATE TABLE once_marker (idempotency_hash CHAR(64) PRIMARY KEY, scope VARCHAR(200), request_fingerprint VARCHAR(255), created_at TIMESTAMP(6), expires_at TIMESTAMP(6))",
         )
         jdbc.execute("CREATE TABLE effects (id INT)")
         registry.observationConfig().observationHandler(DefaultMeterObservationHandler(meters))
@@ -109,6 +109,15 @@ class OnceObservabilityIntegrationTest {
                     it.id.tags
                 }.map { it.key },
         ).doesNotContain("once.scope", "once.key", "once.key.hash")
+    }
+
+    @Test
+    fun `changed fingerprints are observed as mismatches`() {
+        val request = IdempotencyRequest.of("orders", "same")
+        once.executeWithoutResult(request.withFingerprint("a")) {}
+        once.executeWithoutResult(request.withFingerprint("b")) { error("must skip") }
+        assertThat(contexts.filterIsInstance<OnceExecuteObservationContext>().map { it.outcome })
+            .containsExactly("executed", "mismatch")
     }
 
     @Test

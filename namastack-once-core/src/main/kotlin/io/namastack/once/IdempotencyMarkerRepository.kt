@@ -34,6 +34,17 @@ interface IdempotencyMarkerRepository {
     fun reserve(marker: IdempotencyMarker): Boolean
 
     /**
+     * Reads the committed fingerprint after Once rolls back a conflicting reservation.
+     *
+     * Cleanup may delete the marker between rollback and this lookup.
+     *
+     * @param keyHash Stored identity digest of the conflicting reservation.
+     * @return The stored fingerprint, or null if the marker or its fingerprint is absent.
+     * @since 0.2.0
+     */
+    fun findRequestFingerprint(keyHash: String): String?
+
+    /**
      * Deletes one bounded batch of cleanup-eligible markers in an independent transaction.
      *
      * Only committed markers whose expiry is at or before the cutoff may be removed. Markers

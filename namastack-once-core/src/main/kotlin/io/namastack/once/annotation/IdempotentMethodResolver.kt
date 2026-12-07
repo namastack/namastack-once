@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  * cached per concrete method and target class so inherited declarations retain their own
  * configuration and expressions are parsed once for each combination.
  *
- * @param beanFactory Registry used to resolve Once instances and retention configuration.
+ * @param beanFactory Registry used to resolve Once instances and retention policies.
  *
  * @author Roland Beisel
  * @since 0.1.0
@@ -94,12 +94,12 @@ class IdempotentMethodResolver(
         targetClass: Class<*>,
     ): IdempotentMethodMetadata {
         val annotation = checkNotNull(IdempotentAnnotationResolver.find(method, targetClass))
-        val keyParameterIndexes = findKeyParameterIndexes(method, targetClass)
+        val declarations = IdempotentAnnotationResolver.declarations(method, targetClass)
 
         validateProxyInterception(method, targetClass)
         validateAsyncReturnType(method, targetClass)
         validateReturnType(method)
-        validateKeySource(annotation, keyParameterIndexes, method)
+        val keyParameterIndex = resolveKeyParameterIndex(annotation, declarations)
 
         IdempotencyRequest.of(annotation.scope, "validation")
 
@@ -121,7 +121,7 @@ class IdempotentMethodResolver(
             method = method,
             scope = annotation.scope,
             keyExpression = annotation.key.takeIf { it.isNotBlank() }?.let(expressionParser::parseExpression),
-            keyParameterIndex = keyParameterIndexes.singleOrNull(),
+            keyParameterIndex = keyParameterIndex,
             operations = operations,
             retentionPolicy = retentionPolicyResolver.resolve(annotation),
             returnsVoid = returnsVoid(method),
@@ -175,38 +175,16 @@ class IdempotentMethodResolver(
     private fun returnsVoid(method: Method): Boolean =
         method.returnType == Void.TYPE || method.returnType == Unit::class.java
 
-    private fun findKeyParameterIndexes(
-        method: Method,
-        targetClass: Class<*>,
-    ): Set<Int> =
-        IdempotentAnnotationResolver
-            .declarations(method, targetClass)
-            .flatMap { findAnnotatedParameterIndexes(it) }
-            .toSet()
-
-    private fun findAnnotatedParameterIndexes(method: Method): Set<Int> {
-        val keyParameterIndexes = mutableSetOf<Int>()
-
-        method.parameters.forEachIndexed { parameterIndex, parameter ->
-            if (parameter.isAnnotationPresent(IdempotencyKey::class.java)) {
-                keyParameterIndexes.add(parameterIndex)
-            }
-        }
-
-        return keyParameterIndexes
-    }
-
-    private fun validateKeySource(
+    private fun resolveKeyParameterIndex(
         annotation: Idempotent,
-        keyParameterIndexes: Set<Int>,
-        method: Method,
-    ) {
-        val hasExpression = annotation.key.isNotBlank()
-        val hasOnlyExpression = hasExpression && keyParameterIndexes.isEmpty()
-        val hasOnlyKeyParameter = !hasExpression && keyParameterIndexes.size == 1
-
-        require(hasOnlyExpression || hasOnlyKeyParameter) {
-            "@Idempotent requires exactly one key expression or @IdempotencyKey parameter: $method"
+        declarations: List<Method>,
+    ): Int? {
+        val keyAnnotations = IdempotentAnnotationResolver.findParameterAnnotations<IdempotencyKey>(declarations)
+        val expectedCount = if (annotation.key.isNotBlank()) 0 else 1
+        require(keyAnnotations.size == expectedCount) {
+            "@Idempotent requires exactly one key expression or @IdempotencyKey parameter: ${declarations.first()}"
         }
+
+        return keyAnnotations.singleOrNull()?.index
     }
 }
