@@ -24,15 +24,16 @@ internal object LengthPrefixedSha256 {
      */
     fun hash(vararg components: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        components.forEach { appendComponent(digest, it.encodeToByteArray(throwOnInvalidSequence = true)) }
+        components.forEach { appendComponent(digest, it) }
 
         return HexFormat.of().formatHex(digest.digest())
     }
 
     private fun appendComponent(
         digest: MessageDigest,
-        componentBytes: ByteArray,
+        component: String,
     ) {
+        val componentBytes = component.encodeToByteArray(throwOnInvalidSequence = true)
         val byteLengthPrefix = ByteBuffer.allocate(Int.SIZE_BYTES).putInt(componentBytes.size).array()
 
         digest.update(byteLengthPrefix)
