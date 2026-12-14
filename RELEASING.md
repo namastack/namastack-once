@@ -12,13 +12,14 @@ repository as part of each release.
 Review and merge after Gradle and example smoke-test workflows pass. The initial 0.1.0 version is
 already set, so its first publication does not require a version-only preparation pull request.
 If the requested version is already prepared on main, **Prepare Release** succeeds without creating
-a branch or pull request and directs you to **Publish Release** for stable publication.
+a branch or pull request and directs you to **Publish Release**.
 
 ## Publish
 
-Run **Publish Release** manually on main with the matching stable version. It verifies version/tag
+Run **Publish Release** manually on main with the matching version, such as `1.0.0` or `1.0.0-RC1`. It verifies version/tag
 state, runs the Docker-enabled database contract and build, creates an annotated `v<version>` tag,
-publishes signed artifacts to Maven Central, and creates a GitHub release. Normal merges never
+publishes signed artifacts to Maven Central, and creates a GitHub release. GitHub marks release
+candidates and other prerelease versions as prereleases and keeps the existing latest release. Normal merges never
 create release tags. Main CI may publish development snapshots, following Outbox's convention.
 
 **Publish Existing Tag** validates a tag and requires successful Gradle and example workflows for

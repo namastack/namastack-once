@@ -50,7 +50,7 @@ jobs:
           if git diff --exit-code --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Version $RELEASE_VERSION is already prepared on main. No release pull request is needed." >> "$GITHUB_STEP_SUMMARY"
-            echo "Run Publish Release with version $RELEASE_VERSION to publish a stable release." >> "$GITHUB_STEP_SUMMARY"
+            echo "Run Publish Release with version $RELEASE_VERSION to publish it." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -92,8 +92,7 @@ jobs:
 
           This pull request updates the Gradle project version and the shared example dependency catalog.
 
-          Once the release commit is validated, create the annotated tag v$RELEASE_VERSION.
-          Run Publish Existing Tag with version $RELEASE_VERSION in dry-run mode before publishing.
+          After merging and validating the release commit on main, run Publish Release with version $RELEASE_VERSION.
           EOF
 
           existing_pr_url="$(
