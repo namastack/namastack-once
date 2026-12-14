@@ -31,7 +31,7 @@ val isCi = providers.environmentVariable("CI").getOrElse("false").toBoolean()
 
 allprojects {
     group = "io.namastack"
-    version = "0.1.0" + if (!isRelease) "-SNAPSHOT" else ""
+    version = "1.0.0-RC1" + if (!isRelease) "-SNAPSHOT" else ""
 
     repositories {
         mavenLocal()
