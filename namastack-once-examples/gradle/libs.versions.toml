@@ -1,6 +1,6 @@
 [versions]
 kotlin = "2.5.0"
-namastackOnce = "1.0.0-RC1-SNAPSHOT"
+namastackOnce = "1.0.0-SNAPSHOT"
 springBoot = "4.2.1"
 springModulith = "2.2.0"
 dependencyManagement = "1.1.7"
